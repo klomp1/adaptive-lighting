@@ -81,7 +81,7 @@ change_switch_settings:
           - configuration
           - factory
     zwave_multicast:
-      description: Experimental multicast brightness adaptation for compatible Z-Wave dimmers.
+      description: Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.
       required: false
       selector:
         boolean: null

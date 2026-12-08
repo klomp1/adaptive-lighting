@@ -151,7 +151,6 @@ from .const import (
     CONF_SEND_SPLIT_DELAY,
     CONF_SEPARATE_TURN_ON_COMMANDS,
     CONF_SKIP_REDUNDANT_COMMANDS,
-    CONF_ZWAVE_MULTICAST,
     CONF_SLEEP_BRIGHTNESS,
     CONF_SLEEP_COLOR_TEMP,
     CONF_SLEEP_RGB_COLOR,
@@ -166,6 +165,7 @@ from .const import (
     CONF_TRANSITION,
     CONF_TURN_ON_LIGHTS,
     CONF_USE_DEFAULTS,
+    CONF_ZWAVE_MULTICAST,
     DEFAULT_DETECT_COLOR_MODE_CHANGES,
     DEFAULT_INTENSITY,
     DOMAIN,
@@ -196,7 +196,6 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
-
 from .zwave_multicast import adapt_multicast, eligible_node
 
 if TYPE_CHECKING:
@@ -1714,7 +1713,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 filtered_lights.append(light)
         return filtered_lights
 
-    async def _update_attrs_and_maybe_adapt_lights(  # noqa: PLR0912
+    async def _update_attrs_and_maybe_adapt_lights(  # noqa: PLR0912, PLR0915
         self,
         *,
         context: Context,
@@ -1869,8 +1868,13 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             tasks.append(
                 self.hass.async_create_task(
                     adapt_multicast(
-                        self, mc_candidates, context, transition,
-                        SEND_TRANSITION_GRACE, mc_settings, mc_sleep,
+                        self,
+                        mc_candidates,
+                        context,
+                        transition,
+                        SEND_TRANSITION_GRACE,
+                        mc_settings,
+                        mc_sleep,
                     ),
                 ),
             )

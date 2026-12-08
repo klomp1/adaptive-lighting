@@ -29,14 +29,14 @@ SERVICE = "multicast_set_value"
 
 def eligible_node(hass: HomeAssistant, light: str) -> tuple[str, int] | None:
     """Return the config entry and node for a compatible root dimmer."""
-    if not hass.services.has_service(DOMAIN, SERVICE):
-        return None
     state = hass.states.get(light)
-    if state is None or state.state != STATE_ON:
-        return None
-    if set(state.attributes.get(ATTR_SUPPORTED_COLOR_MODES) or ()) != {
-        ColorMode.BRIGHTNESS,
-    }:
+    if (
+        not hass.services.has_service(DOMAIN, SERVICE)
+        or state is None
+        or state.state != STATE_ON
+        or set(state.attributes.get(ATTR_SUPPORTED_COLOR_MODES) or ())
+        != {ColorMode.BRIGHTNESS}
+    ):
         return None
 
     registry = er.async_get(hass)
@@ -74,14 +74,16 @@ def eligible_node(hass: HomeAssistant, light: str) -> tuple[str, int] | None:
             or "transitionDuration" not in metadata.value_change_options
         ):
             return None
-        return entry.config_entry_id, node.node_id
     except Exception:
         _LOGGER.debug("AL MC: ineligible node %s", light, exc_info=True)
         return None
+    else:
+        return entry.config_entry_id, node.node_id
 
 
 def command_key(
-    node: tuple[str, int], command: dict
+    node: tuple[str, int],
+    command: dict,
 ) -> tuple[str, int, int] | None:
     """Group only simple brightness commands with supported durations."""
     if set(command) != {ATTR_ENTITY_ID, ATTR_BRIGHTNESS, ATTR_TRANSITION}:
@@ -147,7 +149,10 @@ async def adapt_multicast(
             singles.append((light, snapshot))
             continue
         data = await switch.prepare_adaptation_data(
-            light, transition=transition, force=False, context=context
+            light,
+            transition=transition,
+            force=False,
+            context=context,
         )
         if data is None:
             continue
@@ -164,79 +169,87 @@ async def adapt_multicast(
         groups.setdefault(key, []).append((light, snapshot, node, command))
 
     for key, members in groups.items():
-        active = []
-        for light, snapshot, node, command in members:
-            if not current(light, snapshot):
-                continue
-            if eligible_node(hass, light) != node:
-                singles.append((light, snapshot))
-                continue
-            active.append((light, snapshot, node, command))
-
-        if (
-            not switch._zwave_multicast
-            or switch._zwave_multicast_failed
-            or len(active) < 2
-            or len({item[2][1] for item in active}) != len(active)
-        ):
-            singles.extend((light, snapshot) for light, snapshot, _, _ in active)
-            continue
-
-        _, level, duration = key
-        targets = [item[0] for item in active]
-        recorded = {}
-        success = False
-        try:
-            # Use AL's normal per-light comparison and transition bookkeeping.
-            for light, _, _, command in active:
-                timer = manager.record_adaptation_command(
-                    command, context.id, transition_grace=grace
-                )
-                recorded[light] = (manager.last_service_data.get(light), timer)
-            await hass.services.async_call(
-                DOMAIN,
-                SERVICE,
-                {
-                    "entity_id": targets,
-                    "broadcast": False,
-                    "command_class": 38,
-                    "endpoint": 0,
-                    "property": "targetValue",
-                    "value": level,
-                    "options": {"transitionDuration": f"{duration}s"},
-                },
-                blocking=True,
-                context=context,
-            )
-            success = True
-            _LOGGER.info(
-                "AL MC: %s | %s lights | level=%s | duration=%ss",
-                switch._name,
-                len(targets),
-                level,
-                duration,
-            )
-        except Exception:
-            switch._zwave_multicast_failed = True
-            _LOGGER.exception(
-                "AL MC failed: %s; future intervals use standard AL",
-                switch._name,
-            )
-        finally:
-            if not success:
-                # Do not resend a possibly delivered multicast. Clear only
-                # our own comparison state and transition timer.
-                for light, (baseline, timer) in recorded.items():
-                    if manager.last_service_data.get(light) is baseline:
-                        manager.last_service_data.pop(light, None)
-                    active_timer = manager.transition_timers.get(light)
-                    if (
-                        timer is not None
-                        and active_timer is not None
-                        and active_timer.task is timer
-                    ):
-                        manager._cancel_transition_timer(light)
+        await _dispatch_group(switch, key, members, singles, current, context, grace)
 
     for light, snapshot in singles:
         if current(light, snapshot):
             await switch._adapt_light(light, context, transition, force=False)
+
+async def _dispatch_group(switch, key, members, singles, current, context, grace):
+    """Revalidate and dispatch one group or return its members to standard AL."""
+    hass = switch.hass
+    manager = switch.manager
+    active = []
+    for light, snapshot, node, command in members:
+        if not current(light, snapshot):
+            continue
+        if eligible_node(hass, light) != node:
+            singles.append((light, snapshot))
+            continue
+        active.append((light, snapshot, node, command))
+
+    if (
+        not switch._zwave_multicast
+        or switch._zwave_multicast_failed
+        or len(active) < 2
+        or len({item[2][1] for item in active}) != len(active)
+    ):
+        singles.extend((light, snapshot) for light, snapshot, _, _ in active)
+        return
+
+    _, level, duration = key
+    targets = [item[0] for item in active]
+    recorded = {}
+    success = False
+    try:
+        # Use AL's normal per-light comparison and transition bookkeeping.
+        for light, _, _, command in active:
+            timer = manager.record_adaptation_command(
+                command,
+                context.id,
+                transition_grace=grace,
+            )
+            recorded[light] = (manager.last_service_data.get(light), timer)
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE,
+            {
+                "entity_id": targets,
+                "broadcast": False,
+                "command_class": 38,
+                "endpoint": 0,
+                "property": "targetValue",
+                "value": level,
+                "options": {"transitionDuration": f"{duration}s"},
+            },
+            blocking=True,
+            context=context,
+        )
+        success = True
+        _LOGGER.info(
+            "AL MC: %s | %s lights | level=%s | duration=%ss",
+            switch._name,
+            len(targets),
+            level,
+            duration,
+        )
+    except Exception:
+        switch._zwave_multicast_failed = True
+        _LOGGER.exception(
+            "AL MC failed: %s; future intervals use standard AL",
+            switch._name,
+        )
+    finally:
+        if not success:
+            # Do not resend a possibly delivered multicast. Clear only
+            # our own comparison state and transition timer.
+            for light, (baseline, timer) in recorded.items():
+                if manager.last_service_data.get(light) is baseline:
+                    manager.last_service_data.pop(light, None)
+                active_timer = manager.transition_timers.get(light)
+                if (
+                    timer is not None
+                    and active_timer is not None
+                    and active_timer.task is timer
+                ):
+                    manager._cancel_transition_timer(light)

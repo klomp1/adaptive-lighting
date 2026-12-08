@@ -18,7 +18,9 @@ from homeassistant.core import Context, State
 
 def test_default_disabled():
     """Existing profiles must remain unchanged."""
-    assert next(d for k, d, _ in VALIDATION_TUPLES if k == CONF_ZWAVE_MULTICAST) is False
+    assert (
+        next(d for k, d, _ in VALIDATION_TUPLES if k == CONF_ZWAVE_MULTICAST) is False
+    )
 
 
 @pytest.mark.parametrize(
@@ -37,19 +39,33 @@ def test_default_disabled():
 )
 def test_command_key(brightness, duration, expected):
     """Group only supported targets and transition durations."""
-    assert mc.command_key(
-        ("network", 1),
-        {"entity_id": "light.one", "brightness": brightness, "transition": duration},
-    ) == expected
+    assert (
+        mc.command_key(
+            ("network", 1),
+            {
+                "entity_id": "light.one",
+                "brightness": brightness,
+                "transition": duration,
+            },
+        )
+        == expected
+    )
 
 
 def test_color_not_multicast():
     """Leave mixed commands to AL."""
-    assert mc.command_key(
-        ("network", 1),
-        {"entity_id": "light.one", "brightness": 128, "transition": 55,
-         "color_temp_kelvin": 2700},
-    ) is None
+    assert (
+        mc.command_key(
+            ("network", 1),
+            {
+                "entity_id": "light.one",
+                "brightness": 128,
+                "transition": 55,
+                "color_temp_kelvin": 2700,
+            },
+        )
+        is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -62,14 +78,21 @@ def test_color_not_multicast():
     ],
 )
 async def test_dispatch(
-    monkeypatch, manual, different_network, failure, expected_mc, expected_sc,
+    monkeypatch,
+    manual,
+    different_network,
+    failure,
+    expected_mc,
+    expected_sc,
 ):
     """Batch compatible targets and retain manual control and failure policy."""
     lights = ["light.one", "light.two"]
     states = {light: State(light, STATE_ON) for light in lights}
     call = AsyncMock(side_effect=RuntimeError("failure") if failure else None)
     hass = SimpleNamespace(
-        states=states, is_stopping=False, services=SimpleNamespace(async_call=call)
+        states=states,
+        is_stopping=False,
+        services=SimpleNamespace(async_call=call),
     )
     manager = SimpleNamespace(
         turn_off_locks={},
@@ -84,7 +107,7 @@ async def test_dispatch(
                 LightControlAttributes.NONE
                 if manual and light == lights[1]
                 else LightControlAttributes.BRIGHTNESS
-            )
+            ),
         ),
     )
 
@@ -97,20 +120,33 @@ async def test_dispatch(
         return SimpleNamespace(
             max_length=1,
             initial_sleep=False,
-            next_service_call_data=AsyncMock(return_value={
-                "entity_id": light, "brightness": 128, "transition": 55,
-            }),
+            next_service_call_data=AsyncMock(
+                return_value={
+                    "entity_id": light,
+                    "brightness": 128,
+                    "transition": 55,
+                }
+            ),
         )
 
     settings = object()
     switch = SimpleNamespace(
-        hass=hass, manager=manager, lights=lights, is_on=True, _removed=False,
-        _sun_light_settings=settings, sleep_mode_switch=SimpleNamespace(is_on=False),
-        _zwave_multicast=True, _zwave_multicast_failed=False, _name="test",
-        prepare_adaptation_data=prepare, _adapt_light=AsyncMock(),
+        hass=hass,
+        manager=manager,
+        lights=lights,
+        is_on=True,
+        _removed=False,
+        _sun_light_settings=settings,
+        sleep_mode_switch=SimpleNamespace(is_on=False),
+        _zwave_multicast=True,
+        _zwave_multicast_failed=False,
+        _name="test",
+        prepare_adaptation_data=prepare,
+        _adapt_light=AsyncMock(),
     )
     monkeypatch.setattr(
-        mc, "eligible_node",
+        mc,
+        "eligible_node",
         lambda _, light: (
             "other" if different_network and light == lights[1] else "network",
             lights.index(light) + 1,
@@ -118,18 +154,32 @@ async def test_dispatch(
     )
     ctx = Context()
     await mc.adapt_multicast(
-        switch, list(states.items()), ctx, 55, 2, settings, False,
+        switch,
+        list(states.items()),
+        ctx,
+        55,
+        2,
+        settings,
+        False,
     )
     assert call.await_count == expected_mc
     assert switch._adapt_light.await_count == expected_sc
     assert switch._zwave_multicast_failed is failure
     if expected_mc:
         call.assert_awaited_once_with(
-            "zwave_js", "multicast_set_value",
-            {"entity_id": lights, "broadcast": False, "command_class": 38,
-             "endpoint": 0, "property": "targetValue", "value": 50,
-             "options": {"transitionDuration": "55s"}},
-            blocking=True, context=ctx,
+            "zwave_js",
+            "multicast_set_value",
+            {
+                "entity_id": lights,
+                "broadcast": False,
+                "command_class": 38,
+                "endpoint": 0,
+                "property": "targetValue",
+                "value": 50,
+                "options": {"transitionDuration": "55s"},
+            },
+            blocking=True,
+            context=ctx,
         )
         assert manager.record_adaptation_command.call_count == 2
     if failure:
