@@ -81,7 +81,7 @@ change_switch_settings:
           - configuration
           - factory
     zwave_multicast:
-      description: Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.
+      description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false
       selector:
         boolean: null

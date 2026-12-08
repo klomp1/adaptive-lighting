@@ -175,6 +175,7 @@ async def adapt_multicast(
         if current(light, snapshot):
             await switch._adapt_light(light, context, transition, force=False)
 
+
 async def _dispatch_group(switch, key, members, singles, current, context, grace):
     """Revalidate and dispatch one group or return its members to standard AL."""
     hass = switch.hass
