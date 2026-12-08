@@ -151,6 +151,7 @@ from .const import (
     CONF_SEND_SPLIT_DELAY,
     CONF_SEPARATE_TURN_ON_COMMANDS,
     CONF_SKIP_REDUNDANT_COMMANDS,
+    CONF_ZWAVE_MULTICAST,
     CONF_SLEEP_BRIGHTNESS,
     CONF_SLEEP_COLOR_TEMP,
     CONF_SLEEP_RGB_COLOR,
@@ -195,6 +196,8 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
+
+from .zwave_multicast import adapt_multicast, eligible_node
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Iterable, Mapping
@@ -1077,6 +1080,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             CONF_RESET_MANUAL_CONTROL_ON_SLEEP_MODE_CHANGE
         ]
         self._skip_redundant_commands = data[CONF_SKIP_REDUNDANT_COMMANDS]
+        multicast_enabled = data[CONF_ZWAVE_MULTICAST]
+        if getattr(self, "_zwave_multicast", None) != multicast_enabled:
+            self._zwave_multicast_failed = False
+        self._zwave_multicast = multicast_enabled
         self._intercept = data[CONF_INTERCEPT]
         self._multi_light_intercept = data[CONF_MULTI_LIGHT_INTERCEPT]
         if not data[CONF_INTERCEPT] and data[CONF_MULTI_LIGHT_INTERCEPT]:
@@ -1781,6 +1788,18 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             return
 
         tasks: list[asyncio.Task[None]] = []
+        mc_candidates = []
+        mc_settings = self._sun_light_settings
+        mc_sleep = self.sleep_mode_switch.is_on
+        use_multicast = (
+            self._zwave_multicast
+            and not self._zwave_multicast_failed
+            and not force
+            and not intensity_changed
+            and recovery_is_current is None
+            and is_our_context(context, "interval")
+            and len(filtered_lights) > 1
+        )
         for light in filtered_lights:
             # A dial change can supersede our own transition, but its in-flight
             # state is not evidence of a physical override.
@@ -1826,6 +1845,16 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 transition,
                 context.id,
             )
+            if (
+                use_multicast
+                and LightControlAttributes.BRIGHTNESS
+                in self.manager.get_adaption_control_attributes(self, light)
+                and eligible_node(self.hass, light) is not None
+                and (snapshot := self.hass.states.get(light)) is not None
+            ):
+                mc_candidates.append((light, snapshot))
+                continue
+
             coro = self._adapt_light(light, context, transition, force=force)
             if recovery_is_current is not None:
                 turn_off = self.manager.turn_off_event.get(light)
@@ -1836,6 +1865,15 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 await coro
             else:
                 tasks.append(self.hass.async_create_task(coro))
+        if mc_candidates:
+            tasks.append(
+                self.hass.async_create_task(
+                    adapt_multicast(
+                        self, mc_candidates, context, transition,
+                        SEND_TRANSITION_GRACE, mc_settings, mc_sleep,
+                    ),
+                ),
+            )
         if tasks:
             await asyncio.gather(*tasks)
 
