@@ -65,11 +65,10 @@ def eligible_node(hass: HomeAssistant, light: str) -> tuple[str, int] | None:
         ):
             return None
         value = node.values.get(f"{node.node_id}-38-0-targetValue")
-        if value is None:
-            return None
-        metadata = value.metadata
+        metadata = value.metadata if value is not None else None
         if (
-            metadata.type != "number"
+            metadata is None
+            or metadata.type != "number"
             or metadata.writeable is not True
             or "transitionDuration" not in metadata.value_change_options
         ):

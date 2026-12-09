@@ -125,7 +125,7 @@ async def test_dispatch(
                     "entity_id": light,
                     "brightness": 128,
                     "transition": 55,
-                }
+                },
             ),
         )
 
