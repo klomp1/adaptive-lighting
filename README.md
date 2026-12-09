@@ -8,6 +8,10 @@
 
 # 🌞 Adaptive Lighting
 
+> [!WARNING]
+> This is an experimental, unofficial fork. The upstream HACS badges and installation links below refer to the original Adaptive Lighting project, not this fork.
+> For the optional Z-Wave multicast prerelease, see [installation, activation, testing and rollback](MULTICAST.md) and [release 1.34.1-mc.1](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1). Multicast is disabled by default. Do not install both versions into the same integration domain through HACS. Physical network validation is still pending.
+
 <img src="https://raw.githubusercontent.com/home-assistant/brands/master/custom_integrations/adaptive_lighting/icon@2x.png" alt="Adaptive Lighting logo" width="160" height="160" />
 
 Adaptive Lighting is a custom integration for [Home Assistant](https://www.home-assistant.io/) that automatically adjusts the brightness and color of your lights based on the sun's position. It can adapt lights as soon as you turn them on and keep them in sync throughout the day, while letting you take manual control whenever you need it.
