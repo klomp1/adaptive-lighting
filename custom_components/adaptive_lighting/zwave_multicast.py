@@ -168,14 +168,14 @@ async def adapt_multicast(
         groups.setdefault(key, []).append((light, snapshot, node, command))
 
     for key, members in groups.items():
-        await _dispatch_group(switch, key, members, singles, current, context, grace)
+        await _dispatch_group(switch, key, members, singles, current, context, grace, transition)
 
     for light, snapshot in singles:
         if current(light, snapshot):
             await switch._adapt_light(light, context, transition, force=False)
 
 
-async def _dispatch_group(switch, key, members, singles, current, context, grace):
+async def _dispatch_group(switch, key, members, singles, current, context, grace, transition):
     """Revalidate and dispatch one group or return its members to standard AL."""
     hass = switch.hass
     manager = switch.manager
@@ -239,8 +239,8 @@ async def _dispatch_group(switch, key, members, singles, current, context, grace
         )
     finally:
         if not success:
-            # Do not resend a possibly delivered multicast. Clear only
-            # our own comparison state and transition timer.
+            # Clear only our own comparison state and transition timer before
+            # the one-time standard AL fallback.
             for light, (baseline, timer) in recorded.items():
                 if manager.last_service_data.get(light) is baseline:
                     manager.last_service_data.pop(light, None)
@@ -255,4 +255,4 @@ async def _dispatch_group(switch, key, members, singles, current, context, grace
             # reported multicast service failure. Next interval tries MC again.
             for light, snapshot, _, _ in active:
                 if current(light, snapshot):
-                    await switch._adapt_light(light, context, None, force=False)
+                    await switch._adapt_light(light, context, transition, force=False)
