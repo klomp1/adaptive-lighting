@@ -1079,10 +1079,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             CONF_RESET_MANUAL_CONTROL_ON_SLEEP_MODE_CHANGE
         ]
         self._skip_redundant_commands = data[CONF_SKIP_REDUNDANT_COMMANDS]
-        multicast_enabled = data[CONF_ZWAVE_MULTICAST]
-        if getattr(self, "_zwave_multicast", None) != multicast_enabled:
-            self._zwave_multicast_failed = False
-        self._zwave_multicast = multicast_enabled
+        self._zwave_multicast = data[CONF_ZWAVE_MULTICAST]
         self._intercept = data[CONF_INTERCEPT]
         self._multi_light_intercept = data[CONF_MULTI_LIGHT_INTERCEPT]
         if not data[CONF_INTERCEPT] and data[CONF_MULTI_LIGHT_INTERCEPT]:
