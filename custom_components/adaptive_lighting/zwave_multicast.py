@@ -244,12 +244,22 @@ async def _dispatch_group(
     finally:
         if not success:
             await _fallback_to_singlecast(
-                switch, active, recorded, current, context, transition
+                switch,
+                active,
+                recorded,
+                current,
+                context,
+                transition,
             )
 
 
 async def _fallback_to_singlecast(
-    switch, active, recorded, current, context, transition
+    switch,
+    active,
+    recorded,
+    current,
+    context,
+    transition,
 ):
     """Restore AL bookkeeping and retry eligible lights through standard AL."""
     manager = switch.manager
