@@ -168,14 +168,18 @@ async def adapt_multicast(
         groups.setdefault(key, []).append((light, snapshot, node, command))
 
     for key, members in groups.items():
-        await _dispatch_group(switch, key, members, singles, current, context, grace, transition)
+        await _dispatch_group(
+            switch, key, members, singles, current, context, grace, transition
+        )
 
     for light, snapshot in singles:
         if current(light, snapshot):
             await switch._adapt_light(light, context, transition, force=False)
 
 
-async def _dispatch_group(switch, key, members, singles, current, context, grace, transition):
+async def _dispatch_group(
+    switch, key, members, singles, current, context, grace, transition
+):
     """Revalidate and dispatch one group or return its members to standard AL."""
     hass = switch.hass
     manager = switch.manager
