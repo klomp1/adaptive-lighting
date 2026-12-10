@@ -203,9 +203,8 @@ async def _dispatch_group(
     _, level, duration = key
     targets = [item[0] for item in active]
     recorded = {}
-    success = False
     try:
-        # Use AL's normal per-light comparison and transition bookkeeping.
+        # Bookkeeping happens before transmission; failures here are safe to retry.
         for light, _, _, command in active:
             timer = manager.record_adaptation_command(
                 command,
@@ -213,6 +212,22 @@ async def _dispatch_group(
                 transition_grace=grace,
             )
             recorded[light] = (manager.last_service_data.get(light), timer)
+    except Exception:
+        _LOGGER.exception(
+            "AL MC bookkeeping failed before transmission: %s; using singlecast",
+            switch._name,
+        )
+        await _fallback_to_singlecast(
+            switch,
+            active,
+            recorded,
+            current,
+            context,
+            transition,
+        )
+        return
+
+    try:
         await hass.services.async_call(
             DOMAIN,
             SERVICE,
@@ -228,29 +243,21 @@ async def _dispatch_group(
             blocking=True,
             context=context,
         )
-        success = True
-        _LOGGER.info(
-            "AL MC: %s | %s lights | level=%s | duration=%ss",
-            switch._name,
-            len(targets),
-            level,
-            duration,
-        )
     except Exception:
+        # The service may have transmitted before raising. Do not duplicate it.
         _LOGGER.exception(
-            "AL MC failed: %s; using singlecast for this interval",
+            "AL MC service outcome uncertain: %s; skipping singlecast fallback",
             switch._name,
         )
-    finally:
-        if not success:
-            await _fallback_to_singlecast(
-                switch,
-                active,
-                recorded,
-                current,
-                context,
-                transition,
-            )
+        return
+
+    _LOGGER.info(
+        "AL MC: %s | %s lights | level=%s | duration=%ss",
+        switch._name,
+        len(targets),
+        level,
+        duration,
+    )
 
 
 async def _fallback_to_singlecast(
