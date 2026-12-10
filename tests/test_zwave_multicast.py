@@ -71,10 +71,11 @@ def test_color_not_multicast():
 @pytest.mark.parametrize(
     ("manual", "different_network", "failure", "expected_mc", "expected_sc"),
     [
-        (False, False, False, 1, 0),
-        (True, False, False, 0, 1),
-        (False, True, False, 0, 2),
-        (False, False, True, 1, 0),
+        (False, False, None, 1, 0),
+        (True, False, None, 0, 1),
+        (False, True, None, 0, 2),
+        (False, False, "service", 1, 0),
+        (False, False, "bookkeeping", 0, 2),
     ],
 )
 async def test_dispatch(
@@ -88,7 +89,9 @@ async def test_dispatch(
     """Batch compatible targets and retain manual control and failure policy."""
     lights = ["light.one", "light.two"]
     states = {light: State(light, STATE_ON) for light in lights}
-    call = AsyncMock(side_effect=RuntimeError("failure") if failure else None)
+    call = AsyncMock(
+        side_effect=RuntimeError("failure") if failure == "service" else None,
+    )
     hass = SimpleNamespace(
         states=states,
         is_stopping=False,
@@ -112,6 +115,8 @@ async def test_dispatch(
     )
 
     def record(command, context_id, *, transition_grace):
+        if failure == "bookkeeping" and command["entity_id"] == lights[1]:
+            raise RuntimeError("failure before transmission")
         manager.last_service_data[command["entity_id"]] = command.copy()
 
     manager.record_adaptation_command = Mock(side_effect=record)
@@ -139,7 +144,6 @@ async def test_dispatch(
         _sun_light_settings=settings,
         sleep_mode_switch=SimpleNamespace(is_on=False),
         _zwave_multicast=True,
-        _zwave_multicast_failed=False,
         _name="test",
         prepare_adaptation_data=prepare,
         _adapt_light=AsyncMock(),
@@ -164,7 +168,6 @@ async def test_dispatch(
     )
     assert call.await_count == expected_mc
     assert switch._adapt_light.await_count == expected_sc
-    assert switch._zwave_multicast_failed is failure
     if expected_mc:
         call.assert_awaited_once_with(
             "zwave_js",
@@ -182,5 +185,43 @@ async def test_dispatch(
             context=ctx,
         )
         assert manager.record_adaptation_command.call_count == 2
-    if failure:
+    if failure == "bookkeeping":
         assert not manager.last_service_data
+        for light in lights:
+            switch._adapt_light.assert_any_await(light, ctx, 55, force=False)
+    elif failure == "service":
+        # An uncertain transmission may have reached the lights.
+        assert set(manager.last_service_data) == set(lights)
+
+    if failure is not None:
+        # Simulate the next eligible interval after any transitions have ended.
+        failure = None
+        call.side_effect = None
+        call.reset_mock()
+        switch._adapt_light.reset_mock()
+        next_context = Context()
+        await mc.adapt_multicast(
+            switch,
+            list(states.items()),
+            next_context,
+            55,
+            2,
+            settings,
+            False,
+        )
+        call.assert_awaited_once_with(
+            "zwave_js",
+            "multicast_set_value",
+            {
+                "entity_id": lights,
+                "broadcast": False,
+                "command_class": 38,
+                "endpoint": 0,
+                "property": "targetValue",
+                "value": 50,
+                "options": {"transitionDuration": "55s"},
+            },
+            blocking=True,
+            context=next_context,
+        )
+        switch._adapt_light.assert_not_awaited()
