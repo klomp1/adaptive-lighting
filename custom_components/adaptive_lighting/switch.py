@@ -1792,7 +1792,6 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         mc_sleep = self.sleep_mode_switch.is_on
         use_multicast = (
             self._zwave_multicast
-            and not self._zwave_multicast_failed
             and not force
             and not intensity_changed
             and recovery_is_current is None
