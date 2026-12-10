@@ -190,7 +190,6 @@ async def _dispatch_group(switch, key, members, singles, current, context, grace
 
     if (
         not switch._zwave_multicast
-        or switch._zwave_multicast_failed
         or len(active) < 2
         or len({item[2][1] for item in active}) != len(active)
     ):
@@ -234,9 +233,8 @@ async def _dispatch_group(switch, key, members, singles, current, context, grace
             duration,
         )
     except Exception:
-        switch._zwave_multicast_failed = True
         _LOGGER.exception(
-            "AL MC failed: %s; future intervals use standard AL",
+            "AL MC failed: %s; using singlecast for this interval",
             switch._name,
         )
     finally:
@@ -253,3 +251,8 @@ async def _dispatch_group(switch, key, members, singles, current, context, grace
                     and active_timer.task is timer
                 ):
                     manager._cancel_transition_timer(light)
+            # Retry each still-eligible light once through normal AL after a
+            # reported multicast service failure. Next interval tries MC again.
+            for light, snapshot, _, _ in active:
+                if current(light, snapshot):
+                    await switch._adapt_light(light, context, None, force=False)
