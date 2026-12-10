@@ -243,20 +243,26 @@ async def _dispatch_group(
         )
     finally:
         if not success:
-            # Clear only our own comparison state and transition timer before
-            # the one-time standard AL fallback.
-            for light, (baseline, timer) in recorded.items():
-                if manager.last_service_data.get(light) is baseline:
-                    manager.last_service_data.pop(light, None)
-                active_timer = manager.transition_timers.get(light)
-                if (
-                    timer is not None
-                    and active_timer is not None
-                    and active_timer.task is timer
-                ):
-                    manager._cancel_transition_timer(light)
-            # Retry each still-eligible light once through normal AL after a
-            # reported multicast service failure. Next interval tries MC again.
-            for light, snapshot, _, _ in active:
-                if current(light, snapshot):
-                    await switch._adapt_light(light, context, transition, force=False)
+            await _fallback_to_singlecast(
+                switch, active, recorded, current, context, transition
+            )
+
+
+async def _fallback_to_singlecast(
+    switch, active, recorded, current, context, transition
+):
+    """Restore AL bookkeeping and retry eligible lights through standard AL."""
+    manager = switch.manager
+    for light, (baseline, timer) in recorded.items():
+        if manager.last_service_data.get(light) is baseline:
+            manager.last_service_data.pop(light, None)
+        active_timer = manager.transition_timers.get(light)
+        if (
+            timer is not None
+            and active_timer is not None
+            and active_timer.task is timer
+        ):
+            manager._cancel_transition_timer(light)
+    for light, snapshot, _, _ in active:
+        if current(light, snapshot):
+            await switch._adapt_light(light, context, transition, force=False)
