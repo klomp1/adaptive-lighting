@@ -116,7 +116,7 @@ async def test_dispatch(
 
     def record(command, context_id, *, transition_grace):
         if failure == "bookkeeping" and command["entity_id"] == lights[1]:
-            raise RuntimeError("failure before transmission")
+            raise RuntimeError
         manager.last_service_data[command["entity_id"]] = command.copy()
 
     manager.record_adaptation_command = Mock(side_effect=record)
