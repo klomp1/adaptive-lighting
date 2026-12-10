@@ -4,9 +4,17 @@ This is an unofficial experimental fork of Adaptive Lighting 1.34.1.
 The [1.34.1-mc.1 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1)
 is pinned to commit `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
 All six CI workflows and twelve test-matrix jobs passed for that commit.
-Physical network validation and an explicit Home Assistant 2026.12.0
-test remain pending. Passing CI does not establish physical multicast
-delivery or prove that every new unit test was collected.
+The branch prepares version 1.34.1-mc.2, which changes the failure
+policy without changing normal Adaptive Lighting calculations.
+The install and rollback scripts below are specifically for mc.1;
+do not run the mc.1 installer to upgrade an existing installation.
+For mc.2, use the instructions accompanying its versioned prerelease
+once available. Preserve the original upstream backup.
+
+Passing CI does not establish physical multicast delivery. Validate
+the installed release on your own network. The mc.2 test matrix
+covers Home Assistant 2026.1 through 2026.11 and dev; it does not
+explicitly pin Home Assistant 2026.12.1.
 
 ## Before installing
 
@@ -223,11 +231,26 @@ initial turn-on adaptation and long sleep transitions use standard AL.
 The group key is the config entry, target value (1–99), and duration.
 Individual AL manual-control checks and redundant-command filters run first.
 The group is revalidated before dispatch, and AL records a per-light
-comparison target and transition timer. No additional refresh or immediate
-retry is introduced. Existing detect_non_ha_changes polling remains.
+comparison target and transition timer. Existing detect_non_ha_changes
+polling remains; no extra refresh is introduced.
 
-A service exception disables multicast for that profile for future intervals.
-Toggle zwave_multicast off and on or restart to reset the failure flag.
+### Failure policy in mc.2
+
+- If multicast is not applicable, use standard Adaptive Lighting.
+- If local bookkeeping fails before the multicast service is invoked,
+  return still-eligible lights to standard AL, using the original
+  transition duration.
+- If the multicast service raises an exception, delivery is uncertain.
+  Log the error and do not immediately resend the same group by singlecast.
+  Retain AL's comparison state and transition tracking.
+- At the next eligible periodic adaptation, multicast can be attempted
+  again. There is no persistent failure flag or restart requirement.
+
+Normal AL manual-control detection is unchanged. A failed delivery
+can be mistaken for a physical brightness change, as with standard AL.
+The mc.1 release used a different policy: a service exception disabled
+multicast for that profile until the option was toggled or AL restarted.
+
 Service success is not proof that all physical nodes received the frame.
 Z-Wave JS may use its own transmission and verification mechanisms.
 
