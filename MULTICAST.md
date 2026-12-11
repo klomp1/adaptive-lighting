@@ -1,16 +1,120 @@
 # Experimental Z-Wave multicast
 
-The development branch is based on Adaptive Lighting v1.35.1.
-Its manifest identifies development builds as `1.35.1-mc.dev1`.
-It includes singlecast fallback for confirmed pre-transmission failures
-and tests against Home Assistant Core 2026.12.1.
+The [1.35.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.35.1-mc.2)
+is based on Adaptive Lighting v1.35.1. It adds singlecast fallback for
+confirmed pre-transmission failures and tests against Home Assistant
+Core 2026.12.1.
 
-The published [1.34.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.2)
-remains based on Adaptive Lighting 1.34.1. The historical install and
-rollback scripts below apply specifically to
-[1.34.1-mc.1](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1),
-pinned to commit `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
-Preserve the original upstream backup when changing versions.
+## Upgrade from 1.34.1-mc.2 to 1.35.1-mc.2
+
+Use these steps for a manually installed multicast fork on Home Assistant OS.
+Keep your existing Adaptive Lighting profiles, YAML, automation settings
+and entity IDs. The existing `zwave_multicast` value still applies per
+profile. If an integration manager owns the installed files, resolve that
+ownership before replacing them manually, since the manager can overwrite
+the fork on its next update.
+
+1. Create a Home Assistant backup and keep a copy outside the host.
+   Keep any original upstream Adaptive Lighting backup as well.
+2. In Terminal & SSH, verify that the installed manifest at
+   `/config/custom_components/adaptive_lighting/manifest.json` contains
+   `"version": "1.34.1-mc.2"`. Stop if it shows a different version.
+   The installed manifest is the version check for this manual upgrade.
+3. Download the [tagged source archive](https://github.com/klomp1/adaptive-lighting/archive/refs/tags/1.35.1-mc.2.tar.gz)
+   and extract it outside `custom_components`. Copy the extracted
+   `custom_components/adaptive_lighting` directory to
+   `/config/.adaptive_lighting_1.35.1-mc.2_stage`. Verify the staged
+   `manifest.json` contains `"version": "1.35.1-mc.2"` and the staged
+   directory contains `zwave_multicast.py`.
+4. Run the following as one operation. It moves the existing integration
+   to a separate backup and restores it if the file swap or configuration
+   check fails. Keep the two paths used for staging and backup outside
+   `custom_components`. Avoid running integration updates or restarting
+   Core during the swap. Keep profile options as they were until you
+   have finished checking the upgrade and rollback.
+
+   ```sh
+   (
+       set -eu
+       cd /config
+       lock=.adaptive_lighting_mc_upgrade.lock
+       mkdir "$lock" || exit 1
+       trap 'rmdir "$lock"' 0
+       trap 'exit 1' HUP INT TERM
+       target=custom_components/adaptive_lighting
+       stage=.adaptive_lighting_1.35.1-mc.2_stage
+       backup=.adaptive_lighting_backup_1.34.1-mc.2
+       test -d "$target" && test ! -L "$target" || exit 1
+       test -d "$stage" && test ! -L "$stage" || exit 1
+       test ! -e "$backup" && test ! -L "$backup" || exit 1
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]34[.]1-mc[.]2"' "$target/manifest.json"
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$stage/manifest.json"
+       grep -Eq '"domain"[[:space:]]*:[[:space:]]*"adaptive_lighting"' "$stage/manifest.json"
+       test -f "$stage/zwave_multicast.py"
+       mv "$target" "$backup"
+       if ! mv "$stage" "$target"; then
+           mv "$backup" "$target"
+           exit 1
+       fi
+       if ! ha core check; then
+           mv "$target" "$stage"
+           mv "$backup" "$target"
+           exit 1
+       fi
+   )
+   ```
+5. If the command exits successfully, run `ha core restart`. Verify
+   that Adaptive Lighting loads, the existing profiles are available,
+   and both standard adaptation and periodic multicast operate as
+   expected. Use the [multicast test instructions](#test-multicast).
+   Keep the backup directory for rollback.
+
+## Roll back to 1.34.1-mc.2
+
+Use the backup created by the upgrade. If it is missing, use your Home
+Assistant backup or obtain the original files from the
+[1.34.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.2).
+In Terminal & SSH, run:
+
+```sh
+(
+    set -eu
+    cd /config
+    lock=.adaptive_lighting_mc_upgrade.lock
+    mkdir "$lock" || exit 1
+    trap 'rmdir "$lock"' 0
+    trap 'exit 1' HUP INT TERM
+    target=custom_components/adaptive_lighting
+    backup=.adaptive_lighting_backup_1.34.1-mc.2
+    removed=.adaptive_lighting_removed_1.35.1-mc.2
+    test -d "$target" && test ! -L "$target" || exit 1
+    test -d "$backup" && test ! -L "$backup" || exit 1
+    test ! -e "$removed" && test ! -L "$removed" || exit 1
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$target/manifest.json"
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]34[.]1-mc[.]2"' "$backup/manifest.json"
+    mv "$target" "$removed"
+    if ! mv "$backup" "$target"; then
+        mv "$removed" "$target"
+        exit 1
+    fi
+    if ! ha core check; then
+        mv "$target" "$backup"
+        mv "$removed" "$target"
+        exit 1
+    fi
+)
+```
+
+After a successful check, run `ha core restart` and verify that
+`1.34.1-mc.2` loads. The removed newer files remain under
+`/config/.adaptive_lighting_removed_1.35.1-mc.2`. If either procedure is
+interrupted during the file moves, inspect the three named paths before
+restarting. Recover the saved integration directory before running
+`ha core check`.
+
+The remaining installation and rollback scripts are historical examples
+for [1.34.1-mc.1](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1),
+pinned to `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
 
 ## Before installing
 
