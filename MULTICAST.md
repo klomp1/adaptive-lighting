@@ -163,6 +163,14 @@ manifest alone as proof that the new code is loaded.
 `zwave_multicast` defaults to `false`. Enable it only for selected
 profiles. Start with a profile containing two compatible dimmers.
 
+Preliminary compatibility recommendation: initial real-world testing
+suggests disabling both interception options in multicast-enabled
+profiles (`intercept: false` and `multi_light_intercept: false`).
+This is a recommended test configuration, not a confirmed technical
+requirement. Compatibility with interception enabled needs further
+testing. Normal manual control detection and takeover remain available;
+`detect_non_ha_changes` and `take_over_control` can remain enabled.
+
 ### YAML configuration
 
 For an existing YAML-based profile, add `zwave_multicast: true`
@@ -177,6 +185,8 @@ adaptive_lighting:
     interval: 59
     transition: 55
     zwave_multicast: true
+    intercept: false
+    multi_light_intercept: false
 ```
 
 The names and timings above are examples, not required values. Restart
