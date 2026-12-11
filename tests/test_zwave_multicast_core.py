@@ -5,6 +5,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.components.adaptive_lighting import zwave_multicast
+from homeassistant.components.adaptive_lighting.adaptation_utils import (
+    LightControlAttributes,
+)
 from homeassistant.components.adaptive_lighting.switch import (
     AdaptiveLightingManager,
 )
@@ -104,8 +107,7 @@ async def test_core_service_dispatch(
         _removed=False,
         _sun_light_settings=settings,
         sleep_mode_switch=SimpleNamespace(is_on=False),
-        adapt_brightness_switch=SimpleNamespace(is_on=True),
-        adapt_color_switch=SimpleNamespace(is_on=False),
+        enabled_adaptation_attributes=LightControlAttributes.BRIGHTNESS,
         _zwave_multicast=True,
         _name="Core multicast",
         prepare_adaptation_data=prepare,

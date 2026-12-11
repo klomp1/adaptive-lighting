@@ -1,20 +1,16 @@
 # Experimental Z-Wave multicast
 
-This is an unofficial experimental fork of Adaptive Lighting 1.34.1.
-The [1.34.1-mc.1 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1)
-is pinned to commit `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
-All six CI workflows and twelve test-matrix jobs passed for that commit.
-The branch prepares version 1.34.1-mc.2, which changes the failure
-policy without changing normal Adaptive Lighting calculations.
-The install and rollback scripts below are specifically for mc.1;
-do not run the mc.1 installer to upgrade an existing installation.
-For mc.2, use the instructions accompanying its versioned prerelease
-once available. Preserve the original upstream backup.
+The development branch is based on Adaptive Lighting v1.35.1.
+Its manifest identifies development builds as `1.35.1-mc.dev1`.
+It includes singlecast fallback for confirmed pre-transmission failures
+and tests against Home Assistant Core 2026.12.1.
 
-Passing CI does not establish physical multicast delivery. Validate
-the installed release on your own network. The mc.2 test matrix
-covers Home Assistant 2026.1 through 2026.11 and dev; it does not
-explicitly pin Home Assistant 2026.12.1.
+The published [1.34.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.2)
+remains based on Adaptive Lighting 1.34.1. The historical install and
+rollback scripts below apply specifically to
+[1.34.1-mc.1](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1),
+pinned to commit `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
+Preserve the original upstream backup when changing versions.
 
 ## Before installing
 
