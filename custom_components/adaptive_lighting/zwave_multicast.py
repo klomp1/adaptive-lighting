@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from homeassistant.components.light import (
@@ -12,14 +13,21 @@ from homeassistant.components.light import (
     ColorMode,
 )
 from homeassistant.const import ATTR_ENTITY_ID, STATE_ON
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceNotFound,
+    ServiceValidationError,
+)
 from homeassistant.helpers import entity_registry as er
 
 from .adaptation_utils import LightControlAttributes
 
 if TYPE_CHECKING:
+    from asyncio import Task
+
     from homeassistant.core import Context, HomeAssistant, State
 
-    from .switch import AdaptiveSwitch
+    from .switch import AdaptiveLightingManager, AdaptiveSwitch, _AsyncSingleShotTimer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -216,32 +224,17 @@ async def _dispatch_group(
 
     _, level, duration = key
     targets = [item[0] for item in active]
-    recorded = {}
+    checkpoints = {}
+    calling_service = False
     try:
-        # Bookkeeping happens before transmission; failures here are safe to retry.
         for light, _, _, command in active:
-            timer = manager.record_adaptation_command(
+            checkpoints[light] = _CommandCheckpoint.capture(manager, light)
+            manager.record_adaptation_command(
                 command,
                 context.id,
                 transition_grace=grace,
             )
-            recorded[light] = (manager.last_service_data.get(light), timer)
-    except Exception:
-        _LOGGER.exception(
-            "AL MC bookkeeping failed before transmission: %s; using singlecast",
-            switch._name,
-        )
-        await _fallback_to_singlecast(
-            switch,
-            active,
-            recorded,
-            current,
-            context,
-            transition,
-        )
-        return
-
-    try:
+        calling_service = True
         await hass.services.async_call(
             DOMAIN,
             SERVICE,
@@ -257,43 +250,93 @@ async def _dispatch_group(
             blocking=True,
             context=context,
         )
-    except Exception:
-        # The service may have transmitted before raising. Do not duplicate it.
+    except Exception as error:
+        if calling_service and not _rejected_before_send(error):
+            _LOGGER.exception(
+                "AL MC service outcome uncertain: %s; skipping singlecast fallback",
+                switch._name,
+            )
+            return
         _LOGGER.exception(
-            "AL MC service outcome uncertain: %s; skipping singlecast fallback",
+            "AL MC failed before transmission: %s; using singlecast",
             switch._name,
+        )
+    else:
+        _LOGGER.info(
+            "AL MC: %s | %s lights | level=%s | duration=%ss",
+            switch._name,
+            len(targets),
+            level,
+            duration,
         )
         return
 
-    _LOGGER.info(
-        "AL MC: %s | %s lights | level=%s | duration=%ss",
-        switch._name,
-        len(targets),
-        level,
-        duration,
-    )
-
-
-async def _fallback_to_singlecast(
-    switch,
-    active,
-    recorded,
-    current,
-    context,
-    transition,
-):
-    """Restore AL bookkeeping and retry eligible lights through standard AL."""
-    manager = switch.manager
-    for light, (baseline, timer) in recorded.items():
-        if manager.last_service_data.get(light) is baseline:
-            manager.last_service_data.pop(light, None)
-        active_timer = manager.transition_timers.get(light)
-        if (
-            timer is not None
-            and active_timer is not None
-            and active_timer.task is timer
-        ):
-            manager._cancel_transition_timer(light)
+    for light, checkpoint in checkpoints.items():
+        checkpoint.restore(manager, light)
     for light, snapshot, _, _ in active:
         if current(light, snapshot):
             await switch._adapt_light(light, context, transition, force=False)
+
+
+def _rejected_before_send(error: Exception) -> bool:
+    """Recognize service errors raised before the multicast transport is called."""
+    if isinstance(error, ServiceNotFound):
+        return (error.domain, error.service) == (DOMAIN, SERVICE)
+    if not isinstance(error, HomeAssistantError) or error.translation_domain != DOMAIN:
+        return False
+    # These Z-Wave JS errors come from synchronous target validation.
+    if error.translation_key == "driver_not_ready":
+        return True
+    return isinstance(error, ServiceValidationError) and error.translation_key in {
+        "no_nodes_found",
+        "multicast_different_networks",
+    }
+
+
+@dataclass(slots=True)
+class _CommandCheckpoint:
+    """Save the manager state a brightness command can change before dispatch."""
+
+    baseline: dict | None
+    manual_state: dict | None
+    pending_manual_state: dict | None
+    timer: _AsyncSingleShotTimer | None
+    timer_task: Task[None] | None
+    pending_transition_context: str | None
+
+    @classmethod
+    def capture(
+        cls,
+        manager: AdaptiveLightingManager,
+        light: str,
+    ) -> _CommandCheckpoint:
+        """Capture state even for a command whose bookkeeping may fail partway."""
+        manual_state = manager.last_manual_control_state.get(light)
+        pending_manual_state = manager.pending_manual_control_state.get(light)
+        timer = manager.transition_timers.get(light)
+        return cls(
+            manager.last_service_data.get(light),
+            manual_state.copy() if manual_state is not None else None,
+            pending_manual_state.copy() if pending_manual_state is not None else None,
+            timer,
+            timer.task if timer is not None else None,
+            manager.pending_transition_context_ids.get(light),
+        )
+
+    def restore(self, manager: AdaptiveLightingManager, light: str) -> None:
+        """Restore comparison state and cancel only a timer started by this attempt."""
+        timer = manager.transition_timers.get(light)
+        if timer is not None and (
+            timer is not self.timer or timer.task is not self.timer_task
+        ):
+            manager._cancel_transition_timer(light)
+        for mapping, previous in (
+            (manager.last_service_data, self.baseline),
+            (manager.last_manual_control_state, self.manual_state),
+            (manager.pending_manual_control_state, self.pending_manual_state),
+            (manager.pending_transition_context_ids, self.pending_transition_context),
+        ):
+            if previous is None:
+                mapping.pop(light, None)
+            else:
+                mapping[light] = previous

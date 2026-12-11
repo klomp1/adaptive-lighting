@@ -1,5 +1,6 @@
 """Unit tests for optional Z-Wave multicast adaptation."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -11,9 +12,12 @@ from homeassistant.components.adaptive_lighting.adaptation_utils import (
 from homeassistant.components.adaptive_lighting.const import (
     CONF_ZWAVE_MULTICAST,
     VALIDATION_TUPLES,
+    TakeOverControlMode,
 )
-from homeassistant.const import STATE_ON
+from homeassistant.components.adaptive_lighting.switch import AdaptiveLightingManager
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import Context, State
+from homeassistant.setup import async_setup_component
 
 
 def test_default_disabled():
@@ -104,7 +108,10 @@ async def test_dispatch(
         adaptation_tasks_brightness={},
         adaptation_tasks_color={},
         transition_timers={},
+        pending_transition_context_ids={},
         last_service_data={},
+        last_manual_control_state={},
+        pending_manual_control_state={},
         get_adaption_control_attributes=Mock(
             side_effect=lambda _, light: (
                 LightControlAttributes.NONE
@@ -225,3 +232,136 @@ async def test_dispatch(
             context=next_context,
         )
         switch._adapt_light.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("failure", "turned_off"),
+    [
+        ("bookkeeping", False),
+        ("bookkeeping", True),
+        ("service_not_found", False),
+    ],
+)
+async def test_pre_send_failure_restores_bookkeeping(
+    hass,
+    monkeypatch,
+    failure,
+    turned_off,
+):
+    """Restore prior comparisons and transition tracking before falling back."""
+    assert await async_setup_component(hass, "light", {})
+    lights = ["light.one", "light.two"]
+    for light in lights:
+        hass.states.async_set(light, STATE_ON, {"brightness": 64})
+
+    manager = AdaptiveLightingManager(hass)
+    brightness = LightControlAttributes.BRIGHTNESS
+    color = LightControlAttributes.COLOR
+    prior_targets = {
+        light: {"entity_id": light, "brightness": 64, "transition": 10}
+        for light in lights
+    }
+    prior_manual_states = {
+        light: {brightness: {"brightness": 50}, color: {"color_temp_kelvin": 2700}}
+        for light in lights
+    }
+    prior_manual_contexts = {
+        light: {brightness: "earlier-brightness", color: "earlier-color"}
+        for light in lights
+    }
+    manager.last_service_data.update(
+        (light, target.copy()) for light, target in prior_targets.items()
+    )
+    manager.last_manual_control_state.update(
+        (light, states.copy()) for light, states in prior_manual_states.items()
+    )
+    manager.pending_manual_control_state.update(
+        (light, contexts.copy()) for light, contexts in prior_manual_contexts.items()
+    )
+
+    recorded_timers = []
+    original_record = manager.record_adaptation_command
+
+    def record(command, context_id, *, transition_grace):
+        task = original_record(command, context_id, transition_grace=transition_grace)
+        assert task is not None
+        recorded_timers.append(task)
+        if failure == "bookkeeping" and command["entity_id"] == lights[1]:
+            if turned_off:
+                hass.states.async_set(lights[1], STATE_OFF)
+            msg = "failed after updating the second light"
+            raise RuntimeError(msg)
+        return task
+
+    async def check_fallback(light, context, transition, *, force):
+        assert manager.last_service_data == prior_targets
+        assert manager.last_manual_control_state == prior_manual_states
+        assert manager.pending_manual_control_state == prior_manual_contexts
+        assert not manager.pending_transition_context_ids
+        assert not manager.transition_timers
+
+    async def prepare(light, **kwargs):
+        return SimpleNamespace(
+            max_length=1,
+            initial_sleep=False,
+            next_service_call_data=AsyncMock(
+                return_value={
+                    "entity_id": light,
+                    "brightness": 128,
+                    "transition": 55,
+                },
+            ),
+        )
+
+    monkeypatch.setattr(manager, "record_adaptation_command", record)
+    monkeypatch.setattr(
+        mc,
+        "eligible_node",
+        lambda _, light: ("network", lights.index(light) + 1),
+    )
+    multicast = AsyncMock()
+    if failure == "bookkeeping":
+        hass.services.async_register("zwave_js", "multicast_set_value", multicast)
+
+    settings = object()
+    context = Context()
+    switch = SimpleNamespace(
+        hass=hass,
+        manager=manager,
+        lights=lights,
+        is_on=True,
+        sleep_mode_switch=SimpleNamespace(is_on=False),
+        adapt_brightness_switch=SimpleNamespace(is_on=True),
+        adapt_color_switch=SimpleNamespace(is_on=False),
+        _take_over_control_mode=TakeOverControlMode.PAUSE_ALL,
+        _sun_light_settings=settings,
+        _zwave_multicast=True,
+        _removed=False,
+        _name="test",
+        prepare_adaptation_data=prepare,
+        _adapt_light=AsyncMock(side_effect=check_fallback),
+    )
+
+    try:
+        await mc.adapt_multicast(
+            switch,
+            [(light, hass.states.get(light)) for light in lights],
+            context,
+            55,
+            2,
+            settings,
+            False,
+        )
+        await hass.async_block_till_done()
+
+        assert len(recorded_timers) == len(lights)
+        assert all(task.cancelled() for task in recorded_timers)
+        multicast.assert_not_awaited()
+        targets = lights[:1] if turned_off else lights
+        assert switch._adapt_light.await_count == len(targets)
+        for light in targets:
+            switch._adapt_light.assert_any_await(light, context, 55, force=False)
+    finally:
+        for task in recorded_timers:
+            task.cancel()
+        await asyncio.gather(*recorded_timers, return_exceptions=True)
