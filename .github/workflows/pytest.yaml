@@ -36,6 +36,8 @@ jobs:
             python-version: "3.14"
           - core-version: "2026.11.1"
             python-version: "3.14"
+          - core-version: "2026.12.1"
+            python-version: "3.14"
           - core-version: "dev"
             python-version: "3.14"
     steps:

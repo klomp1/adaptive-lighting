@@ -36,6 +36,7 @@ required = [
     "components.recorder",
     "components.mqtt",
     "components.zeroconf",
+    "components.zwave_js",
     "components.http",
     "components.stream",
     "components.conversation",  # only available after HA≥2023.2
