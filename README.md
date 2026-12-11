@@ -11,6 +11,8 @@
 > [!WARNING]
 > This is an experimental, unofficial fork. The upstream HACS badges and installation links below refer to the original Adaptive Lighting project, not this fork.
 > For the optional Z-Wave multicast prerelease, see [installation, activation, testing and rollback](MULTICAST.md) and [versioned releases](https://github.com/klomp1/adaptive-lighting/releases). Multicast is disabled by default. The mc.2 failure policy allows later eligible multicast attempts without a restart. Do not install both versions into the same integration domain through HACS. Validate each release on your own network.
+>
+> Preliminary real-world testing recommends `intercept: false` and `multi_light_intercept: false` for multicast-enabled profiles. Compatibility with interception enabled needs further testing. `take_over_control` and `detect_non_ha_changes` can remain enabled. See [compatibility guidance](MULTICAST.md#enable-multicast-per-profile).
 
 <img src="https://raw.githubusercontent.com/home-assistant/brands/master/custom_integrations/adaptive_lighting/icon@2x.png" alt="Adaptive Lighting logo" width="160" height="160" />
 
