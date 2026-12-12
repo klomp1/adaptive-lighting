@@ -1,5 +1,5 @@
 {
-  "title": "明るさの自動調整",
+  "title": "明るさの自動調整 – Ambient Light Control",
   "services": {
     "change_switch_settings": {
       "fields": {

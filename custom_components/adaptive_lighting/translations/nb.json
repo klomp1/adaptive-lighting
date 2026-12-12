@@ -1,5 +1,5 @@
 {
-  "title": "Adaptiv Belysning",
+  "title": "Adaptiv belysning – Ambient Light Control",
   "config": {
     "step": {
       "user": {
@@ -17,9 +17,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Adaptiv Belysning Innstillinger",
+        "title": "Innstillinger for adaptiv belysning (ALC)",
         "description": "Alle innstillinger for en adaptiv belysning konfigurasjon. Innstillingene er identiske med innstillingene for YAML konfigurasjon. Ingen innstillinger vises dersom du har definert adaptive_lighting i din YAML konfigurasjon. For interaktive grafer som viser effekten av parametrene, besøk [denne nettappen]({webapp_url}). For flere detaljer, se [den offisielle dokumentasjonen]({docs_url}).",
         "data": {
+          "weather_entity": "Værkilde",
+          "daylight_reduction": "Maksimal dagslysreduksjon",
+          "daylight_mode": "Dagslysmodell (ALC)",
           "lights": "Lys / Lyskilder",
           "interval": "'interval': tiden mellom oppdateringer (i sekunder)",
           "transition": "'transition': varigheten (i sekunder) på overgangen når lysene oppdateres ",
@@ -31,6 +34,9 @@
           "sleep_color_temp": "'sleep_color_temp': fargetemperaturen på lysene (i kelvin) når 'sleep_mode' (søvnmodus) er aktiv"
         },
         "data_description": {
+          "weather_entity": "Velg værentitet for denne profilen. Et tomt felt slår av dagslyskompensasjonen.",
+          "daylight_reduction": "Enkel modell. Maksimal reduksjon ved høy sol og klar himmel. Verdien 0 % slår av reduksjonen.",
+          "daylight_mode": "Velg enkel solhøydeberegning eller en modell med vindusretning, vær og filtrert lysfaktor.",
           "interval": "Frekvens til å tilpasse lys, i sekunder.",
           "transition": "Varighet på overgang når lysene  endres, i sekunder.",
           "sleep_brightness": "Lysstyrkeprosent på lysene i sove modus.",
@@ -39,6 +45,23 @@
         "sections": {
           "advanced": {
             "data": {
+              "daylight_facades": "Vindusretninger",
+              "daylight_window_north": "Vinduer mot nord",
+              "daylight_window_east": "Vinduer mot øst",
+              "daylight_window_south": "Vinduer mot sør",
+              "daylight_window_west": "Vinduer mot vest",
+              "daylight_sun_weight": "Vekt for solhøyde",
+              "daylight_cloud_weight": "Vekt for skydekke",
+              "daylight_fog_weight": "Vekt for tåke",
+              "daylight_precipitation_weight": "Vekt for nedbør",
+              "daylight_weather_curve": "Responskurve for skydekke",
+              "daylight_calibration": "Kalibrering av lysbehov",
+              "daylight_response_up": "Respons når det mørkner ute",
+              "daylight_response_down": "Respons når det lysner ute",
+              "daylight_min_factor": "Laveste lysfaktor",
+              "daylight_max_factor": "Høyeste lysfaktor",
+              "daylight_fallback_factor": "Reserveverdi for lysfaktor",
+              "daylight_apply_to_profile": "Bruk lysfaktoren i profilen",
               "initial_transition": "'initial_transition': overgangen (i sekunder) når lysene skrus av eller på - eller når 'sleep_state' endres",
               "prefer_rgb_color": "'prefer_rgb_color': benytt rgb i stedet for fargetemperatur dersom det er mulig",
               "transition_until_sleep": "transition_until_sleep: Når aktivert, Adaptive lightning vil behandle sove innstillingene som minimum, bevege seg til disse verdiene etter solnedgang.",
@@ -60,6 +83,23 @@
               "include_config_in_attributes": "include_config_in_attributes: Vis alle valg som attributes på bryteren i Home Assistant når satt til `true`."
             },
             "data_description": {
+              "daylight_facades": "Angi asimut, vekt og halvbredde for hvert vindu, adskilt med kolon. Skill vinduer med komma, for eksempel 180:1:90,270:0.8:70. Skyveknappene kan justere vekten for hver himmelretning.",
+              "daylight_window_north": "Samlet vindusvekt mot nord. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde.",
+              "daylight_window_east": "Samlet vindusvekt mot øst. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde.",
+              "daylight_window_south": "Samlet vindusvekt mot sør. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde.",
+              "daylight_window_west": "Samlet vindusvekt mot vest. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde.",
+              "daylight_sun_weight": "Hvor mye solhøyden bidrar til beregnet dagslys. −1 slår av bidraget, 0 gir normal vekt og +1 dobler bidraget.",
+              "daylight_cloud_weight": "Hvor mye skydekke reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den.",
+              "daylight_fog_weight": "Hvor mye meldt tåke reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den.",
+              "daylight_precipitation_weight": "Hvor mye meldt regn, snø, sludd og hagl reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den.",
+              "daylight_weather_curve": "Velg hvordan skydekke i prosent påvirker dagslyset. Lineær gir jevn endring, logaritmisk gir sterkest respons ved lite skydekke, og S-kurven gir sterkest respons midt i området.",
+              "daylight_calibration": "Vindusmodell. Legges til beregnet lysbehov før faktoren avgrenses.",
+              "daylight_response_up": "Vindusmodell. Hvor stor andel av avstanden opp til det nye lysbehovet som tas ved hver endring i råfaktoren.",
+              "daylight_response_down": "Vindusmodell. Hvor stor andel av avstanden ned til det nye lysbehovet som tas ved hver endring i råfaktoren.",
+              "daylight_min_factor": "Vindusmodell. Nedre grense for lysfaktoren (0–1).",
+              "daylight_max_factor": "Vindusmodell. Øvre grense for lysfaktoren (0–1).",
+              "daylight_fallback_factor": "Vindusmodell. Startverdi når både inndata og en lagret faktor mangler. Verdien avgrenses av den nedre og øvre grensen.",
+              "daylight_apply_to_profile": "Vindusmodell. Bruk lysfaktoren på profilens dagsnivå. Slå av for å la en automasjon bruke faktoren.",
               "initial_transition": "Varighet på første overgang når lysene endres fra `off` til `on` i sekunder.",
               "sleep_rgb_or_color_temp": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus.",
               "sleep_rgb_color": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")",
@@ -89,7 +129,9 @@
     },
     "error": {
       "option_error": "En eller flere valgte innstillinger er ugyldige",
-      "entity_missing": "Et utvalgt lys ble ikke funnet"
+      "entity_missing": "Et utvalgt lys ble ikke funnet",
+      "invalid_daylight_bounds": "Laveste lysfaktor må være mindre enn eller lik høyeste lysfaktor.",
+      "invalid_daylight_facades": "Skriv vindusretningene som asimut:vekt:halvbredde, adskilt med komma."
     }
   },
   "services": {
@@ -194,6 +236,86 @@
         "skip_redundant_commands": {
           "name": "Hopp over overflødige kommandoer",
           "description": "Utelat verdier som lyset allerede har, med valgt toleranse for lysstyrke."
+        },
+        "daylight_mode": {
+          "name": "Dagslysmodell (ALC)",
+          "description": "Velg enkel solhøydeberegning eller en modell med vindusretning, vær og filtrert lysfaktor."
+        },
+        "daylight_facades": {
+          "name": "Vindusretninger",
+          "description": "Angi asimut, vekt og halvbredde for hvert vindu, adskilt med kolon. Skill vinduer med komma, for eksempel 180:1:90,270:0.8:70. Skyveknappene kan justere vekten for hver himmelretning."
+        },
+        "daylight_calibration": {
+          "name": "Kalibrering av lysbehov",
+          "description": "Vindusmodell. Legges til beregnet lysbehov før faktoren avgrenses."
+        },
+        "daylight_response_up": {
+          "name": "Respons når det mørkner ute",
+          "description": "Vindusmodell. Hvor stor andel av avstanden opp til det nye lysbehovet som tas ved hver endring i råfaktoren."
+        },
+        "daylight_response_down": {
+          "name": "Respons når det lysner ute",
+          "description": "Vindusmodell. Hvor stor andel av avstanden ned til det nye lysbehovet som tas ved hver endring i råfaktoren."
+        },
+        "daylight_min_factor": {
+          "name": "Laveste lysfaktor",
+          "description": "Vindusmodell. Nedre grense for lysfaktoren (0–1)."
+        },
+        "daylight_max_factor": {
+          "name": "Høyeste lysfaktor",
+          "description": "Vindusmodell. Øvre grense for lysfaktoren (0–1)."
+        },
+        "daylight_fallback_factor": {
+          "name": "Reserveverdi for lysfaktor",
+          "description": "Vindusmodell. Startverdi når både inndata og en lagret faktor mangler. Verdien avgrenses av den nedre og øvre grensen."
+        },
+        "daylight_apply_to_profile": {
+          "name": "Bruk lysfaktoren i profilen",
+          "description": "Vindusmodell. Bruk lysfaktoren på profilens dagsnivå. Slå av for å la en automasjon bruke faktoren."
+        },
+        "daylight_window_north": {
+          "name": "Vinduer mot nord",
+          "description": "Samlet vindusvekt mot nord. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde."
+        },
+        "daylight_window_east": {
+          "name": "Vinduer mot øst",
+          "description": "Samlet vindusvekt mot øst. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde."
+        },
+        "daylight_window_south": {
+          "name": "Vinduer mot sør",
+          "description": "Samlet vindusvekt mot sør. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde."
+        },
+        "daylight_window_west": {
+          "name": "Vinduer mot vest",
+          "description": "Samlet vindusvekt mot vest. −1 gir ingen påvirkning, 0 gir normal vekt og +1 gir dobbel vekt. Et tomt felt bruker vekten fra vindusretningene. Oppgitt halvbredde beholdes, og nye retninger får 90° halvbredde."
+        },
+        "daylight_sun_weight": {
+          "name": "Vekt for solhøyde",
+          "description": "Hvor mye solhøyden bidrar til beregnet dagslys. −1 slår av bidraget, 0 gir normal vekt og +1 dobler bidraget."
+        },
+        "daylight_cloud_weight": {
+          "name": "Vekt for skydekke",
+          "description": "Hvor mye skydekke reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den."
+        },
+        "daylight_fog_weight": {
+          "name": "Vekt for tåke",
+          "description": "Hvor mye meldt tåke reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den."
+        },
+        "daylight_precipitation_weight": {
+          "name": "Vekt for nedbør",
+          "description": "Hvor mye meldt regn, snø, sludd og hagl reduserer beregnet dagslys. −1 slår av påvirkningen, 0 gir normal vekt og +1 dobler den."
+        },
+        "daylight_weather_curve": {
+          "name": "Responskurve for skydekke",
+          "description": "Velg hvordan skydekke i prosent påvirker dagslyset. Lineær gir jevn endring, logaritmisk gir sterkest respons ved lite skydekke, og S-kurven gir sterkest respons midt i området."
+        },
+        "weather_entity": {
+          "name": "Værkilde",
+          "description": "Velg værentitet for denne profilen. Et tomt felt slår av dagslyskompensasjonen."
+        },
+        "daylight_reduction": {
+          "name": "Maksimal dagslysreduksjon",
+          "description": "Enkel modell. Maksimal reduksjon ved høy sol og klar himmel. Verdien 0 % slår av reduksjonen."
         }
       },
       "description": "Endre hvilken som helst innstilling i bryteren. Alle valg er det samme som i konfigurasjons prosessen."
@@ -237,6 +359,21 @@
         }
       },
       "description": "Marker om et lys er 'manually controlled'"
+    }
+  },
+  "selector": {
+    "daylight_mode": {
+      "options": {
+        "simple": "Solhøyde og vær",
+        "windows": "Sol, vær og vindusretning"
+      }
+    },
+    "daylight_weather_curve": {
+      "options": {
+        "linear": "Lineær",
+        "logarithmic": "Logaritmisk",
+        "tanh": "S-kurve (tanh)"
+      }
     }
   }
 }

@@ -23,9 +23,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Adaptive Lighting options",
+        "title": "Adaptive Lighting settings (ALC)",
         "description": "For color only, turn off Adapt Brightness on this profile's device. For brightness only, turn off Adapt Color. The limits below only set the range when adaptation is on. Configure an Adaptive Lighting component. Option names align with the YAML settings. If you've defined this entry in YAML, no options will appear here. For interactive graphs that demonstrate parameter effects, visit [this web app]({webapp_url}). For further details, see the [official documentation]({docs_url}).",
         "data": {
+          "weather_entity": "Weather source",
+          "daylight_reduction": "Maximum daylight reduction",
+          "daylight_mode": "Daylight model (ALC)",
           "lights": "lights: List of light entity_ids to be controlled (may be empty). 🌟",
           "interval": "interval",
           "transition": "transition",
@@ -37,6 +40,9 @@
           "sleep_color_temp": "sleep_color_temp"
         },
         "data_description": {
+          "weather_entity": "Current weather entity used to estimate daylight. Clear to disable compensation.",
+          "daylight_reduction": "Maximum daytime brightness reduction in strong, clear daylight (0-100%). Used by the simple model when a weather entity is selected.",
+          "daylight_mode": "Choose simple solar elevation or window orientation, weather and a filtered daylight factor.",
           "interval": "Frequency to adapt the lights, in seconds. 🔄",
           "transition": "Duration of transition when lights change, in seconds. 🕑",
           "sleep_brightness": "Brightness percentage of lights in sleep mode. 😴",
@@ -47,6 +53,23 @@
             "name": "Advanced settings",
             "description": "Additional settings for fine-tuning Adaptive Lighting.",
             "data": {
+              "daylight_facades": "Window directions",
+              "daylight_window_north": "North-facing windows",
+              "daylight_window_east": "East-facing windows",
+              "daylight_window_south": "South-facing windows",
+              "daylight_window_west": "West-facing windows",
+              "daylight_sun_weight": "Solar elevation weight",
+              "daylight_cloud_weight": "Cloud cover weight",
+              "daylight_fog_weight": "Fog weight",
+              "daylight_precipitation_weight": "Precipitation weight",
+              "daylight_weather_curve": "Cloud cover response curve",
+              "daylight_calibration": "Lighting demand offset",
+              "daylight_response_up": "Response when it gets darker",
+              "daylight_response_down": "Response when it gets brighter",
+              "daylight_min_factor": "Minimum daylight factor",
+              "daylight_max_factor": "Maximum daylight factor",
+              "daylight_fallback_factor": "Fallback daylight factor",
+              "daylight_apply_to_profile": "Apply daylight factor to profile",
               "initial_transition": "initial_transition",
               "prefer_rgb_color": "prefer_rgb_color: Whether to prefer RGB color adjustment over light color temperature when possible. 🌈",
               "use_xy_for_color_temp": "use_xy_for_color_temp: Send CIE `xy_color` on the Planckian locus instead of `rgb_color` for color temperature adaptation on lights that support `xy` but not `color_temp`. Ignored when `prefer_rgb_color` is enabled or when using the RGB sleep color.",
@@ -72,7 +95,7 @@
               "take_over_control": "take_over_control: Pause adaptation of individual lights and hand over (manual) control to other sources that issue `light.turn_on` calls for lights that are on. 🔒",
               "take_over_control_mode": "take_over_control_mode",
               "detect_non_ha_changes": "detect_non_ha_changes: Adapts lights that go from `off` to `on` without a matching Home Assistant turn-on (`light.turn_on` or `light.toggle` from `off`), unless `manual_control_on_external_turn_on` is enabled. This can happen with a physical switch, vendor app, Siri, or Google Assistant. Reconnecting from `unavailable` is handled separately. Pauses adaptation and marks manual control when it detects external changes to an already-on light. Needs `take_over_control` enabled. 🕵️ Caution: ⚠️ Some lights might falsely indicate an 'on' state, which could result in lights turning on unexpectedly. Note that this calls `homeassistant.update_entity` every `interval`! Disable this feature if you encounter such issues.",
-              "manual_brightness_threshold": "manual_brightness_threshold",
+              "manual_brightness_threshold": "External manual brightness change threshold",
               "detect_color_mode_changes": "detect_color_mode_changes: Treat a reported color-mode change alone as manual control when `detect_non_ha_changes` is enabled. Disable for lights that report requested color temperatures as RGB/HS; brightness and meaningful color changes are still detected. Equivalent-color mode-only changes will then be ignored.",
               "autoreset_control_seconds": "autoreset_control_seconds",
               "only_once": "only_once: Adapt lights only when they are turned on (`true`) or keep adapting them (`false`). 🔄",
@@ -83,7 +106,7 @@
               "send_split_delay": "send_split_delay",
               "adapt_delay": "adapt_delay",
               "skip_redundant_commands": "skip_redundant_commands: Skip sending adaptation commands whose target state already equals the light's known state. Minimizes network traffic and improves the adaptation responsivity in some situations. 📉Disable if physical light states get out of sync with HA's recorded state.",
-              "brightness_tolerance": "brightness_tolerance",
+              "brightness_tolerance": "Brightness tolerance for redundant commands",
               "zwave_multicast": "zwave_multicast: Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",
               "intercept": "intercept: Intercept and adapt `light.turn_on` calls to enabling instantaneous color and brightness adaptation. 🏎️ Disable for lights that do not support `light.turn_on` with color and brightness.",
               "multi_light_intercept": "multi_light_intercept: Intercept and adapt `light.turn_on` calls that target multiple lights. ➗⚠️ This might result in splitting up a single `light.turn_on` call into multiple calls, e.g., when lights are in different switches. Requires `intercept` to be enabled.",
@@ -91,6 +114,23 @@
               "expand_light_groups": "expand_light_groups: Expand light groups to their members (`true`, default). Set `false` to send commands to the group and track manual control for the group. Explicit member targets in services stay individual targets."
             },
             "data_description": {
+              "daylight_facades": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
+              "daylight_window_north": "Set the total weight of windows facing 0°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_east": "Set the total weight of windows facing 90°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_south": "Set the total weight of windows facing 180°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_west": "Set the total weight of windows facing 270°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_sun_weight": "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
+              "daylight_cloud_weight": "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_fog_weight": "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_precipitation_weight": "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_weather_curve": "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
+              "daylight_calibration": "Windows model. Add this offset to lighting demand before applying the factor limits.",
+              "daylight_response_up": "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
+              "daylight_response_down": "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
+              "daylight_min_factor": "Windows model. Lowest allowed daylight factor (0-1).",
+              "daylight_max_factor": "Windows model. Highest allowed daylight factor (0-1).",
+              "daylight_fallback_factor": "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
+              "daylight_apply_to_profile": "Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.",
               "initial_transition": "Duration of the first transition when lights turn from `off` to `on` in seconds. ⏲️",
               "sleep_rgb_or_color_temp": "Use either `\"rgb_color\"` or `\"color_temp\"` in sleep mode. 🌙",
               "sleep_rgb_color": "RGB color in sleep mode (used when `sleep_rgb_or_color_temp` is \"rgb_color\"). 🌈",
@@ -123,7 +163,9 @@
     },
     "error": {
       "option_error": "Invalid option",
-      "entity_missing": "One or more selected light entities are missing from Home Assistant"
+      "entity_missing": "One or more selected light entities are missing from Home Assistant",
+      "invalid_daylight_bounds": "The minimum daylight factor must be less than or equal to the maximum.",
+      "invalid_daylight_facades": "Enter window directions as comma-separated azimuth:weight:half-width entries."
     }
   },
   "services": {
@@ -186,6 +228,86 @@
         "use_defaults": {
           "description": "Sets the default values not specified in this service call. Options: \"current\" (default, retains current values), \"factory\" (resets to documented defaults), or \"configuration\" (reverts to switch config defaults). ⚙️",
           "name": "use_defaults"
+        },
+        "weather_entity": {
+          "description": "Current weather entity used to estimate daylight. Clear to disable compensation.",
+          "name": "Weather source"
+        },
+        "daylight_reduction": {
+          "description": "Maximum daytime brightness reduction in strong, clear daylight (0-100%). Used by the simple model when a weather entity is selected.",
+          "name": "Maximum daylight reduction"
+        },
+        "daylight_mode": {
+          "description": "Choose simple solar elevation or window orientation, weather and a filtered daylight factor.",
+          "name": "Daylight model (ALC)"
+        },
+        "daylight_facades": {
+          "description": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
+          "name": "Window directions"
+        },
+        "daylight_window_north": {
+          "description": "Set the total weight of windows facing 0°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "North-facing windows"
+        },
+        "daylight_window_east": {
+          "description": "Set the total weight of windows facing 90°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "East-facing windows"
+        },
+        "daylight_window_south": {
+          "description": "Set the total weight of windows facing 180°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "South-facing windows"
+        },
+        "daylight_window_west": {
+          "description": "Set the total weight of windows facing 270°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "West-facing windows"
+        },
+        "daylight_sun_weight": {
+          "description": "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
+          "name": "Solar elevation weight"
+        },
+        "daylight_cloud_weight": {
+          "description": "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Cloud cover weight"
+        },
+        "daylight_fog_weight": {
+          "description": "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Fog weight"
+        },
+        "daylight_precipitation_weight": {
+          "description": "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Precipitation weight"
+        },
+        "daylight_weather_curve": {
+          "description": "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
+          "name": "Cloud cover response curve"
+        },
+        "daylight_calibration": {
+          "description": "Windows model. Add this offset to lighting demand before applying the factor limits.",
+          "name": "Lighting demand offset"
+        },
+        "daylight_response_up": {
+          "description": "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
+          "name": "Response when it gets darker"
+        },
+        "daylight_response_down": {
+          "description": "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
+          "name": "Response when it gets brighter"
+        },
+        "daylight_min_factor": {
+          "description": "Windows model. Lowest allowed daylight factor (0-1).",
+          "name": "Minimum daylight factor"
+        },
+        "daylight_max_factor": {
+          "description": "Windows model. Highest allowed daylight factor (0-1).",
+          "name": "Maximum daylight factor"
+        },
+        "daylight_fallback_factor": {
+          "description": "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
+          "name": "Fallback daylight factor"
+        },
+        "daylight_apply_to_profile": {
+          "description": "Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.",
+          "name": "Apply daylight factor to profile"
         },
         "zwave_multicast": {
           "description": "Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",
@@ -317,7 +439,7 @@
         },
         "manual_brightness_threshold": {
           "description": "With `detect_non_ha_changes` and `take_over_control`, an external brightness change must exceed this many steps on Home Assistant's 0-255 scale to count as manual control. Zero detects any nonzero change. A threshold below `brightness_tolerance` can pause adaptation even within that tolerance.",
-          "name": "manual_brightness_threshold"
+          "name": "External manual brightness change threshold"
         },
         "manual_control_on_external_turn_on": {
           "description": "Treat turn-ons without a matching Home Assistant `light.turn_on` context as manual control. Normal manual-control resets apply. Still allows `detect_non_ha_changes` for already-on lights. Needs `take_over_control` enabled. 🕵️",
@@ -341,7 +463,7 @@
         },
         "brightness_tolerance": {
           "description": "With `skip_redundant_commands`, omit brightness when the reported value differs from the target by at most this many steps on Home Assistant's 0-255 scale. Zero requires an exact match.",
-          "name": "brightness_tolerance"
+          "name": "Brightness tolerance for redundant commands"
         }
       }
     }
@@ -350,6 +472,21 @@
     "number": {
       "intensity": {
         "name": "Intensity"
+      }
+    }
+  },
+  "selector": {
+    "daylight_mode": {
+      "options": {
+        "simple": "Solar elevation and weather",
+        "windows": "Sun, weather and window orientation"
+      }
+    },
+    "daylight_weather_curve": {
+      "options": {
+        "linear": "Linear",
+        "logarithmic": "Logarithmic",
+        "tanh": "S-curve (tanh)"
       }
     }
   }

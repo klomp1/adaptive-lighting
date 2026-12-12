@@ -54,6 +54,31 @@ for k, _, typ in const.VALIDATION_TUPLES:
         data_description[k] = desc
     else:
         data[k] = f"{k}: {desc}"
+field_labels = {
+    const.CONF_WEATHER_ENTITY: "Weather source",
+    const.CONF_DAYLIGHT_REDUCTION: "Maximum daylight reduction",
+    const.CONF_DAYLIGHT_MODE: "Daylight model (ALC)",
+    const.CONF_BRIGHTNESS_TOLERANCE: "Brightness tolerance for redundant commands",
+    const.CONF_MANUAL_BRIGHTNESS_THRESHOLD: "External manual brightness change threshold",
+    const.CONF_DAYLIGHT_WINDOW_NORTH: "North-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_EAST: "East-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_SOUTH: "South-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_WEST: "West-facing windows",
+    const.CONF_DAYLIGHT_SUN_WEIGHT: "Solar elevation weight",
+    const.CONF_DAYLIGHT_CLOUD_WEIGHT: "Cloud cover weight",
+    const.CONF_DAYLIGHT_FOG_WEIGHT: "Fog weight",
+    const.CONF_DAYLIGHT_PRECIPITATION_WEIGHT: "Precipitation weight",
+    const.CONF_DAYLIGHT_WEATHER_CURVE: "Cloud cover response curve",
+    const.CONF_DAYLIGHT_FACADES: "Window directions",
+    const.CONF_DAYLIGHT_CALIBRATION: "Lighting demand offset",
+    const.CONF_DAYLIGHT_RESPONSE_UP: "Response when it gets darker",
+    const.CONF_DAYLIGHT_RESPONSE_DOWN: "Response when it gets brighter",
+    const.CONF_DAYLIGHT_MIN_FACTOR: "Minimum daylight factor",
+    const.CONF_DAYLIGHT_MAX_FACTOR: "Maximum daylight factor",
+    const.CONF_DAYLIGHT_FALLBACK_FACTOR: "Fallback daylight factor",
+    const.CONF_DAYLIGHT_APPLY_TO_PROFILE: "Apply daylight factor to profile",
+}
+data.update(field_labels)
 basic_data, advanced_data = _partition_options(data)
 basic_descriptions, advanced_descriptions = _partition_options(data_description)
 options_step = strings["options"]["step"]["init"]
@@ -82,7 +107,7 @@ for service_name, dct in services.items():
     for field_name, field in dct["fields"].items():
         services_json[service_name]["fields"][field_name] = {
             "description": field["description"],
-            "name": field_name,
+            "name": field_labels.get(field_name, field_name),
         }
 strings["services"] = services_json
 
@@ -99,6 +124,8 @@ en["config"]["step"]["user"] = strings["config"]["step"]["user"]
 en["options"]["step"]["init"] = deepcopy(options_step)
 en["services"] = services_json
 en["entity"] = strings["entity"]
+en["selector"] = strings["selector"]
+en["options"]["error"] = strings["options"]["error"]
 
 with en_fname.open("w") as f:
     json.dump(en, f, indent=2, ensure_ascii=False)

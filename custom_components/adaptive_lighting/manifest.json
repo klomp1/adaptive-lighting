@@ -1,6 +1,6 @@
 {
   "domain": "adaptive_lighting",
-  "name": "Adaptive Lighting",
+  "name": "Adaptive Lighting – Ambient Light Control",
   "after_dependencies": [
     "zwave_js"
   ],
@@ -14,9 +14,9 @@
   "dependencies": [
     "light"
   ],
-  "documentation": "https://github.com/klomp1/adaptive-lighting/blob/1.35.1-mc.4/MULTICAST.md",
+  "documentation": "https://github.com/klomp1/adaptive-lighting/tree/1.35.1-mc.4.alc.1#readme",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/klomp1/adaptive-lighting/issues",
   "requirements": [],
-  "version": "1.35.1-mc.4"
+  "version": "1.35.1-mc.4.alc.1"
 }

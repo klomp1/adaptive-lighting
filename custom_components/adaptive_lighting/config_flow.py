@@ -10,18 +10,30 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
 )
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
     CONF_BRIGHTNESS_TOLERANCE,
+    CONF_DAYLIGHT_FACADES,
+    CONF_DAYLIGHT_MIN_FACTOR,
+    CONF_DAYLIGHT_REDUCTION,
+    CONF_DAYLIGHT_RESPONSE_DOWN,
+    CONF_DAYLIGHT_RESPONSE_UP,
     CONF_INTERVAL,
     CONF_LIGHTS,
     CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+    CONF_WEATHER_ENTITY,
+    DAYLIGHT_VALIDATION_TUPLES,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
+    PROFILE_SLIDERS,
     VALIDATION_TUPLES,
+    validate_daylight_bounds,
     validate_interval,
 )
 from .switch import validate
@@ -56,12 +68,20 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 entry = self.hass.config_entries.async_get_entry(entry_id)
                 if entry:
                     self.source_options = dict(entry.options)
-                    # Older UI entries and YAML imports can store settings in data.
-                    for key in (
+                    # YAML imports also store defaults. Only bring daylight defaults
+                    # across when they need to supersede a stale option.
+                    copied_keys = {
                         CONF_BRIGHTNESS_TOLERANCE,
                         CONF_MANUAL_BRIGHTNESS_THRESHOLD,
-                    ):
-                        if key in entry.data and (
+                    }
+                    copied_keys.update(
+                        key
+                        for key, default, _ in DAYLIGHT_VALIDATION_TUPLES
+                        if key in entry.options
+                        or entry.data.get(key, default) != default
+                    )
+                    for key in copied_keys.intersection(entry.data):
+                        if (
                             entry.source == config_entries.SOURCE_IMPORT
                             or key not in self.source_options
                         ):
@@ -142,10 +162,20 @@ def validate_options(user_input: dict[str, Any], errors: dict[str, str]) -> None
         value = user_input.get(key)
         try:
             if value is not None and value != NONE_STR:
-                _validate(value)
+                validated = _validate(value)
+                if key in PROFILE_SLIDERS:
+                    user_input[key] = validated
         except vol.Invalid:
             _LOGGER.exception("Configuration option %s=%s is incorrect", key, value)
-            errors["base"] = "option_error"
+            if key == CONF_DAYLIGHT_FACADES:
+                errors[key] = "invalid_daylight_facades"
+            else:
+                errors["base"] = "option_error"
+    if not errors:
+        try:
+            validate_daylight_bounds(user_input)
+        except vol.Invalid:
+            errors[CONF_DAYLIGHT_MIN_FACTOR] = "invalid_daylight_bounds"
 
 
 class OptionsFlowHandler(config_entries.OptionsFlow):
@@ -177,7 +207,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if (interval := data[CONF_INTERVAL]) is not None:
             form_data[CONF_INTERVAL] = interval.total_seconds()
 
-        optional_times = {
+        optional_fields = {
             name for name, default, _ in VALIDATION_TUPLES if default == NONE_STR
         }
         errors: dict[str, str] = {}
@@ -185,8 +215,10 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             flat_input = self._flatten_section_input(user_input)
             # Explicitly override legacy values in entry.data when fields are cleared.
             flat_input.setdefault(CONF_LIGHTS, [])
-            for name in optional_times:
-                flat_input[name] = flat_input.get(name) or NONE_STR
+            flat_input.setdefault(CONF_DAYLIGHT_FACADES, "")
+            for name in optional_fields:
+                value = flat_input.get(name)
+                flat_input[name] = NONE_STR if value in (None, "") else value
             validate_options(flat_input, errors)
             if not errors:
                 return self.async_create_entry(title="", data=flat_input)
@@ -205,6 +237,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
         to_replace: dict[str, Any] = {
+            CONF_WEATHER_ENTITY: EntitySelector(EntitySelectorConfig(domain="weather")),
+            CONF_DAYLIGHT_REDUCTION: NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    mode=NumberSelectorMode.SLIDER,
+                    unit_of_measurement="%",
+                ),
+            ),
             CONF_LIGHTS: EntitySelector(
                 EntitySelectorConfig(
                     domain="light",
@@ -213,16 +255,28 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             ),
         }
 
+        to_replace[CONF_DAYLIGHT_FACADES] = str
+        for name, (low, high, step) in PROFILE_SLIDERS.items():
+            config = NumberSelectorConfig(
+                min=low,
+                max=high,
+                step=step,
+                mode=NumberSelectorMode.SLIDER,
+            )
+            if name in (CONF_DAYLIGHT_RESPONSE_UP, CONF_DAYLIGHT_RESPONSE_DOWN):
+                config["unit_of_measurement"] = "%"
+            to_replace[name] = NumberSelector(config)
+
         basic_schema: dict[vol.Marker, Any] = {}
         advanced_schema: dict[vol.Marker, Any] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
             key: vol.Marker
-            if name == CONF_LIGHTS or name in optional_times:
+            if name in (CONF_LIGHTS, CONF_DAYLIGHT_FACADES) or name in optional_fields:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}
-                    if current and current != NONE_STR
+                    if current not in (None, "", NONE_STR, [])
                     else None
                 )
                 key = vol.Optional(name, description=description)
