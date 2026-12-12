@@ -192,7 +192,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             flat_input.setdefault(CONF_LIGHTS, [])
             flat_input.setdefault(CONF_DAYLIGHT_FACADES, "")
             for name in optional_fields:
-                flat_input[name] = flat_input.get(name) or NONE_STR
+                value = flat_input.get(name)
+                flat_input[name] = NONE_STR if value in (None, "") else value
             validate_options(flat_input, errors)
             if not errors:
                 return self.async_create_entry(title="", data=flat_input)
@@ -249,7 +250,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}
-                    if current and current != NONE_STR
+                    if current not in (None, "", NONE_STR, [])
                     else None
                 )
                 key = vol.Optional(name, description=description)

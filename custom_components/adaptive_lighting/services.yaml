@@ -106,11 +106,93 @@ change_switch_settings:
           - windows
           translation_key: daylight_mode
     daylight_facades:
-      description: Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.
+      description: Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.
       required: false
       selector:
         text: null
       example: 180:1:90
+    daylight_window_north:
+      description: Set the total weight of windows facing 0°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_window_east:
+      description: Set the total weight of windows facing 90°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_window_south:
+      description: Set the total weight of windows facing 180°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_window_west:
+      description: Set the total weight of windows facing 270°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_sun_weight:
+      description: Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_cloud_weight:
+      description: Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_fog_weight:
+      description: Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_precipitation_weight:
+      description: Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_weather_curve:
+      description: Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.
+      required: false
+      selector:
+        select:
+          options:
+          - linear
+          - logarithmic
+          - tanh
+          translation_key: daylight_weather_curve
     daylight_calibration:
       description: Windows model. Add this offset to lighting demand before applying the factor limits.
       required: false

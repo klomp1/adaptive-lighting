@@ -21,6 +21,22 @@ _WEATHER_PENALTY = {
     "sunny": 0.0,
     "clear-night": 0.0,
 }
+_CLOUD_CONDITIONS = {"cloudy", "partlycloudy", "windy-variant"}
+_PRECIPITATION = {"pouring", "lightning-rainy", "rainy", "snowy-rainy", "hail", "snowy"}
+
+
+@dataclass(frozen=True)
+class WeatherWeights:
+    """Relative effects of weather inputs, with zero selecting the standard response."""
+
+    sun: float = 0.0
+    cloud: float = 0.0
+    fog: float = 0.0
+    precipitation: float = 0.0
+    curve: str = "linear"
+
+
+_DEFAULT_WEIGHTS = WeatherWeights()
 
 
 def parse_facades(value: str) -> Facades:
@@ -48,6 +64,27 @@ def parse_facades(value: str) -> Facades:
     return tuple(facades)
 
 
+def weighted_facades(facades: Facades, overrides: dict[int, float]) -> Facades:
+    """Set the combined weight of each selected bearing, keeping its sector geometry."""
+    if not overrides:
+        return facades
+    adjusted = list(facades)
+    for bearing, slider in overrides.items():
+        weight = 1.0 + slider
+        indices = [i for i, entry in enumerate(facades) if entry[0] == bearing]
+        if not indices:
+            if weight > 0:
+                adjusted.append((bearing, weight, 90.0))
+            continue
+        # Scale by the largest first to avoid overflow on large custom weights.
+        largest = max(facades[i][1] for i in indices)
+        shares = [facades[i][1] / largest if largest else 1.0 for i in indices]
+        total = sum(shares)
+        for i, share in zip(indices, shares, strict=True):
+            adjusted[i] = (bearing, weight * share / total, facades[i][2])
+    return tuple(adjusted)
+
+
 def _finite_number(value: object) -> float | None:
     if not isinstance(value, (float, int, str)) or isinstance(value, bool):
         return None
@@ -58,12 +95,40 @@ def _finite_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _cloud_opacity(cloud: float | None, curve: str) -> float:
+    fraction = min(100.0, max(0.0, cloud or 0.0)) / 100.0
+    if curve == "logarithmic":
+        return math.log1p(9.0 * fraction) / math.log(10.0)
+    if curve == "tanh":
+        return 0.5 + 0.5 * math.tanh(4.0 * fraction - 2.0) / math.tanh(2.0)
+    return fraction
+
+
+def _condition_penalty(
+    condition: str,
+    cloud: float | None,
+    weights: WeatherWeights,
+) -> float:
+    penalty = _WEATHER_PENALTY.get(condition, 0.12)
+    if condition in _CLOUD_CONDITIONS:
+        # With a measured percentage, amplify only the continuous cloud signal.
+        # Reducing the slider still attenuates both parts of the legacy cloud loss.
+        scale = weights.cloud if cloud is None else min(0.0, weights.cloud)
+        return penalty * (1.0 + scale)
+    if condition in _PRECIPITATION:
+        return penalty * (1.0 + weights.precipitation)
+    if condition == "fog":
+        return penalty * (1.0 + weights.fog)
+    return penalty
+
+
 def _daylight_gain(
     elevation: float,
     azimuth: float,
     condition: str | None,
-    cloud: float,
+    cloud: float | None,
     facades: Facades,
+    weights: WeatherWeights,
 ) -> float:
     """Combine normalized outdoor sky and directional window contributions."""
     sun = max(0.0, math.sin(math.radians(elevation))) ** 0.85
@@ -73,8 +138,9 @@ def _daylight_gain(
         distance = abs((azimuth - bearing + 180.0) % 360.0 - 180.0)
         windows += weight * max(0.0, 1.0 - distance / width)
     window_gain = min(1.0, windows / 1.55)
-    penalty = _WEATHER_PENALTY.get((condition or "").lower(), 0.12)
-    gain = 0.14 * sun + 0.08 * window_gain + 0.08 * (1.0 - cloud / 100.0) - penalty
+    penalty = _condition_penalty((condition or "").lower(), cloud, weights)
+    sky = 1.0 - _cloud_opacity(cloud, weights.curve) * (1.0 + weights.cloud)
+    gain = 0.14 * sun * (1.0 + weights.sun) + 0.08 * window_gain + 0.08 * sky - penalty
     if elevation < 10:
         return gain * 0.70
     if elevation < 20:
@@ -108,14 +174,16 @@ class WindowDaylight:
         minimum: float,
         maximum: float,
         force: bool = False,
+        weights: WeatherWeights = _DEFAULT_WEIGHTS,
     ) -> float:
         """Advance once on a changed rounded raw factor or a forced startup tick."""
         gain = _daylight_gain(
             _finite_number(elevation) or 0.0,
             _finite_number(azimuth) or 0.0,
             condition,
-            min(100.0, max(0.0, _finite_number(cloud) or 0.0)),
+            _finite_number(cloud),
             facades,
+            weights,
         )
         target = round(min(maximum, max(minimum, 1.0 - gain + calibration)), 3)
         if (

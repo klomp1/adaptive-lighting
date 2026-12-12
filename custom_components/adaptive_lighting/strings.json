@@ -54,6 +54,15 @@
             "description": "Additional settings for fine-tuning Adaptive Lighting.",
             "data": {
               "daylight_facades": "Window directions",
+              "daylight_window_north": "North-facing windows",
+              "daylight_window_east": "East-facing windows",
+              "daylight_window_south": "South-facing windows",
+              "daylight_window_west": "West-facing windows",
+              "daylight_sun_weight": "Solar elevation weight",
+              "daylight_cloud_weight": "Cloud cover weight",
+              "daylight_fog_weight": "Fog weight",
+              "daylight_precipitation_weight": "Precipitation weight",
+              "daylight_weather_curve": "Cloud cover response curve",
               "daylight_calibration": "Lighting demand offset",
               "daylight_response_up": "Response when it gets darker",
               "daylight_response_down": "Response when it gets brighter",
@@ -103,7 +112,16 @@
               "expand_light_groups": "expand_light_groups: Expand light groups to their members (`true`, default). Set `false` to send commands to the group and track manual control for the group. Explicit member targets in services stay individual targets."
             },
             "data_description": {
-              "daylight_facades": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.",
+              "daylight_facades": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
+              "daylight_window_north": "Set the total weight of windows facing 0°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_east": "Set the total weight of windows facing 90°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_south": "Set the total weight of windows facing 180°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_window_west": "Set the total weight of windows facing 270°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+              "daylight_sun_weight": "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
+              "daylight_cloud_weight": "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_fog_weight": "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_precipitation_weight": "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
+              "daylight_weather_curve": "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
               "daylight_calibration": "Windows model. Add this offset to lighting demand before applying the factor limits.",
               "daylight_response_up": "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
               "daylight_response_down": "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
@@ -220,8 +238,44 @@
           "name": "daylight_mode"
         },
         "daylight_facades": {
-          "description": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.",
+          "description": "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
           "name": "daylight_facades"
+        },
+        "daylight_window_north": {
+          "description": "Set the total weight of windows facing 0°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "North-facing windows"
+        },
+        "daylight_window_east": {
+          "description": "Set the total weight of windows facing 90°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "East-facing windows"
+        },
+        "daylight_window_south": {
+          "description": "Set the total weight of windows facing 180°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "South-facing windows"
+        },
+        "daylight_window_west": {
+          "description": "Set the total weight of windows facing 270°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width.",
+          "name": "West-facing windows"
+        },
+        "daylight_sun_weight": {
+          "description": "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
+          "name": "Solar elevation weight"
+        },
+        "daylight_cloud_weight": {
+          "description": "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Cloud cover weight"
+        },
+        "daylight_fog_weight": {
+          "description": "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Fog weight"
+        },
+        "daylight_precipitation_weight": {
+          "description": "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
+          "name": "Precipitation weight"
+        },
+        "daylight_weather_curve": {
+          "description": "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
+          "name": "Cloud cover response curve"
         },
         "daylight_calibration": {
           "description": "Windows model. Add this offset to lighting demand before applying the factor limits.",
@@ -410,6 +464,13 @@
       "options": {
         "simple": "Solar elevation and weather",
         "windows": "Sun, weather and window orientation"
+      }
+    },
+    "daylight_weather_curve": {
+      "options": {
+        "linear": "Linear",
+        "logarithmic": "Logarithmic",
+        "tanh": "S-curve (tanh)"
       }
     }
   }

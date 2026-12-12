@@ -123,6 +123,16 @@ async def test_window_restore_is_scoped_to_configuration(hass, compatible):
     await hass.async_block_till_done()
     saved = first.extra_restore_state_data
     assert saved.as_dict()["raw"] == 0.749
+    # This is the on-disk signature used before per-signal sliders existed.
+    assert saved.as_dict()["window_settings"] == {
+        "weather_entity": WEATHER,
+        "daylight_facades": CONFIG["daylight_facades"],
+        "daylight_calibration": -0.15,
+        "daylight_response_up": 30,
+        "daylight_response_down": 14,
+        "daylight_min_factor": 0.7,
+        "daylight_max_factor": 1.0,
+    }
     hass.states.async_set(WEATHER, "unavailable")
     await hass.async_block_till_done()
     with (
@@ -141,6 +151,8 @@ async def test_window_restore_is_scoped_to_configuration(hass, compatible):
                 **CONFIG,
                 "name": "restored",
                 "daylight_calibration": -0.15 if compatible else -0.10,
+                "daylight_sun_weight": 0.0,
+                "daylight_weather_curve": "linear",
             },
         )
     assert not restored.is_on
@@ -205,6 +217,76 @@ async def test_adjusting_gui_options_retains_filter_across_reload(hass):
     )
     await hass.async_block_till_done()
     assert current_factors(hass, replacement) == (None, 0.85)
+
+
+async def test_service_adds_window_and_retains_it_on_partial_update(hass):
+    """A zero slider adds a normal window to a profile with no window list."""
+    hass.states.async_set(WEATHER, "sunny", {"cloud_coverage": 0})
+    hass.states.async_set("sun.sun", "above_horizon", {"azimuth": 270, "elevation": 0})
+    _, switch = await setup_switch(hass, {**CONFIG, "daylight_facades": ""})
+
+    async def configure(**settings):
+        await hass.services.async_call(
+            "adaptive_lighting",
+            "change_switch_settings",
+            {"entity_id": switch.entity_id, **settings},
+            blocking=True,
+        )
+
+    assert current_factors(hass, switch) == (0.794, 0.794)
+    await configure(daylight_window_west=0)
+    assert current_factors(hass, switch) == (0.758, 0.794)
+    await configure(daylight_cloud_weight=-1)
+    hass.states.async_set(WEATHER, "sunny", {"cloud_coverage": 100})
+    await hass.async_block_till_done()
+    assert current_factors(hass, switch) == (0.758, 0.794)
+    assert (
+        switch.extra_restore_state_data.as_dict()["window_settings"][
+            "daylight_window_west"
+        ]
+        == 0
+    )
+    await configure(daylight_window_west=-1)
+    assert current_factors(hass, switch) == (0.794, 0.794)
+    await configure(use_defaults="configuration")
+    assert current_factors(hass, switch) == (0.85, 0.811)
+
+
+@pytest.mark.parametrize(
+    ("condition", "setting", "value", "demand_increases"),
+    [
+        ("sunny", "daylight_sun_weight", -1, True),
+        ("sunny", "daylight_cloud_weight", 1, True),
+        ("fog", "daylight_fog_weight", -1, False),
+        ("rainy", "daylight_precipitation_weight", -1, False),
+        ("sunny", "daylight_weather_curve", "logarithmic", True),
+        ("sunny", "daylight_weather_curve", "tanh", False),
+    ],
+)
+async def test_signal_sliders_change_profile_demand(
+    hass,
+    condition,
+    setting,
+    value,
+    demand_increases,
+):
+    """The chosen input shapes the published lighting demand through the HA action."""
+    hass.states.async_set(WEATHER, condition, {"cloud_coverage": 25})
+    hass.states.async_set("sun.sun", "above_horizon", {"azimuth": 270, "elevation": 30})
+    _, switch = await setup_switch(
+        hass,
+        {**CONFIG, "daylight_facades": "", "daylight_min_factor": 0},
+    )
+    previous, _ = current_factors(hass, switch)
+    await hass.services.async_call(
+        "adaptive_lighting",
+        "change_switch_settings",
+        {"entity_id": switch.entity_id, setting: value},
+        blocking=True,
+    )
+    actual, _ = current_factors(hass, switch)
+    assert actual != previous
+    assert (actual > previous) == demand_increases
 
 
 async def test_cold_restore_waits_for_valid_startup_sample(hass):

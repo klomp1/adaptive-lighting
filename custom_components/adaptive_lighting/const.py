@@ -353,6 +353,27 @@ DOCS[CONF_DAYLIGHT_REDUCTION] = (
 
 CONF_DAYLIGHT_MODE = "daylight_mode"
 CONF_DAYLIGHT_FACADES = "daylight_facades"
+CONF_DAYLIGHT_WINDOW_NORTH = "daylight_window_north"
+CONF_DAYLIGHT_WINDOW_EAST = "daylight_window_east"
+CONF_DAYLIGHT_WINDOW_SOUTH = "daylight_window_south"
+CONF_DAYLIGHT_WINDOW_WEST = "daylight_window_west"
+CONF_DAYLIGHT_SUN_WEIGHT = "daylight_sun_weight"
+CONF_DAYLIGHT_CLOUD_WEIGHT = "daylight_cloud_weight"
+CONF_DAYLIGHT_FOG_WEIGHT = "daylight_fog_weight"
+CONF_DAYLIGHT_PRECIPITATION_WEIGHT = "daylight_precipitation_weight"
+CONF_DAYLIGHT_WEATHER_CURVE = "daylight_weather_curve"
+DAYLIGHT_WINDOW_BEARINGS = {
+    CONF_DAYLIGHT_WINDOW_NORTH: 0,
+    CONF_DAYLIGHT_WINDOW_EAST: 90,
+    CONF_DAYLIGHT_WINDOW_SOUTH: 180,
+    CONF_DAYLIGHT_WINDOW_WEST: 270,
+}
+DAYLIGHT_WEIGHT_DEFAULTS = {
+    CONF_DAYLIGHT_SUN_WEIGHT: 0.0,
+    CONF_DAYLIGHT_CLOUD_WEIGHT: 0.0,
+    CONF_DAYLIGHT_FOG_WEIGHT: 0.0,
+    CONF_DAYLIGHT_PRECIPITATION_WEIGHT: 0.0,
+}
 CONF_DAYLIGHT_CALIBRATION = "daylight_calibration"
 CONF_DAYLIGHT_RESPONSE_UP = "daylight_response_up"
 CONF_DAYLIGHT_RESPONSE_DOWN = "daylight_response_down"
@@ -364,7 +385,16 @@ CONF_DAYLIGHT_APPLY_TO_PROFILE = "daylight_apply_to_profile"
 DOCS.update(
     {
         CONF_DAYLIGHT_MODE: "Choose simple solar elevation or window orientation, weather and a filtered daylight factor.",
-        CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.",
+        CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
+        **{
+            key: f"Set the total weight of windows facing {bearing}°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width."
+            for key, bearing in DAYLIGHT_WINDOW_BEARINGS.items()
+        },
+        CONF_DAYLIGHT_SUN_WEIGHT: "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
+        CONF_DAYLIGHT_CLOUD_WEIGHT: "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
+        CONF_DAYLIGHT_FOG_WEIGHT: "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
+        CONF_DAYLIGHT_PRECIPITATION_WEIGHT: "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
+        CONF_DAYLIGHT_WEATHER_CURVE: "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
         CONF_DAYLIGHT_CALIBRATION: "Windows model. Add this offset to lighting demand before applying the factor limits.",
         CONF_DAYLIGHT_RESPONSE_UP: "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
         CONF_DAYLIGHT_RESPONSE_DOWN: "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
@@ -521,6 +551,10 @@ def _whole_number(value: float) -> int:
 
 
 DAYLIGHT_SLIDERS = {
+    **dict.fromkeys(
+        (*DAYLIGHT_WINDOW_BEARINGS, *DAYLIGHT_WEIGHT_DEFAULTS),
+        (-1, 1, 0.01),
+    ),
     CONF_DAYLIGHT_CALIBRATION: (-0.15, 0.15, 0.01),
     CONF_DAYLIGHT_RESPONSE_UP: (0, 100, 1),
     CONF_DAYLIGHT_RESPONSE_DOWN: (0, 100, 1),
@@ -529,7 +563,7 @@ DAYLIGHT_SLIDERS = {
     CONF_DAYLIGHT_FALLBACK_FACTOR: (0, 1, 0.01),
 }
 
-_DAYLIGHT_VALIDATORS = {
+_DAYLIGHT_VALIDATORS: dict[str, vol.All | vol.Any] = {
     name: vol.All(
         _finite_number,
         vol.Range(min=low, max=high),
@@ -537,6 +571,10 @@ _DAYLIGHT_VALIDATORS = {
     )
     for name, (low, high, step) in DAYLIGHT_SLIDERS.items()
 }
+
+# Clear a direction with YAML null or the marker used by the options flow.
+for _key in DAYLIGHT_WINDOW_BEARINGS:
+    _DAYLIGHT_VALIDATORS[_key] = vol.Any(None, NONE_STR, _DAYLIGHT_VALIDATORS[_key])
 
 
 VALID_WEATHER_ENTITY = vol.Any(NONE_STR, cv.entity_domain("weather"))
@@ -557,6 +595,22 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         ),
     ),
     (CONF_DAYLIGHT_FACADES, "", validate_facade_spec),
+    *((key, NONE_STR, _DAYLIGHT_VALIDATORS[key]) for key in DAYLIGHT_WINDOW_BEARINGS),
+    *(
+        (key, default, _DAYLIGHT_VALIDATORS[key])
+        for key, default in DAYLIGHT_WEIGHT_DEFAULTS.items()
+    ),
+    (
+        CONF_DAYLIGHT_WEATHER_CURVE,
+        "linear",
+        selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=["linear", "logarithmic", "tanh"],
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key=CONF_DAYLIGHT_WEATHER_CURVE,
+            ),
+        ),
+    ),
     (CONF_DAYLIGHT_CALIBRATION, 0.0, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_CALIBRATION]),
     (CONF_DAYLIGHT_RESPONSE_UP, 30, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_RESPONSE_UP]),
     (

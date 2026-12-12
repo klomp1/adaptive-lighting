@@ -135,14 +135,19 @@ from .const import (
     CONF_COLOR_TEMP_MODE_TIME_LIGHT,
     CONF_DAYLIGHT_APPLY_TO_PROFILE,
     CONF_DAYLIGHT_CALIBRATION,
+    CONF_DAYLIGHT_CLOUD_WEIGHT,
     CONF_DAYLIGHT_FACADES,
     CONF_DAYLIGHT_FALLBACK_FACTOR,
+    CONF_DAYLIGHT_FOG_WEIGHT,
     CONF_DAYLIGHT_MAX_FACTOR,
     CONF_DAYLIGHT_MIN_FACTOR,
     CONF_DAYLIGHT_MODE,
+    CONF_DAYLIGHT_PRECIPITATION_WEIGHT,
     CONF_DAYLIGHT_REDUCTION,
     CONF_DAYLIGHT_RESPONSE_DOWN,
     CONF_DAYLIGHT_RESPONSE_UP,
+    CONF_DAYLIGHT_SUN_WEIGHT,
+    CONF_DAYLIGHT_WEATHER_CURVE,
     CONF_DETECT_COLOR_MODE_CHANGES,
     CONF_DETECT_NON_HA_CHANGES,
     CONF_EXPAND_LIGHT_GROUPS,
@@ -186,6 +191,8 @@ from .const import (
     CONF_USE_XY_FOR_COLOR_TEMP,
     CONF_WEATHER_ENTITY,
     CONF_ZWAVE_MULTICAST,
+    DAYLIGHT_WEIGHT_DEFAULTS,
+    DAYLIGHT_WINDOW_BEARINGS,
     DEFAULT_DETECT_COLOR_MODE_CHANGES,
     DEFAULT_INTENSITY,
     DOMAIN,
@@ -218,7 +225,12 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
-from .window_daylight import WindowDaylight, parse_facades
+from .window_daylight import (
+    WeatherWeights,
+    WindowDaylight,
+    parse_facades,
+    weighted_facades,
+)
 from .zwave_multicast import adapt_multicast, eligible_node
 
 if TYPE_CHECKING:
@@ -254,6 +266,14 @@ except ImportError:  # `get_astral_observer` was added in HA 2026.7
 
 
 _LOGGER = logging.getLogger(__name__)
+
+# Older restore records predate these optional inputs. Omitting defaults keeps
+# their saved filter compatible, while an explicit zero window weight is distinct.
+_WINDOW_TUNING_DEFAULTS = {
+    **dict.fromkeys(DAYLIGHT_WINDOW_BEARINGS),
+    **DAYLIGHT_WEIGHT_DEFAULTS,
+    CONF_DAYLIGHT_WEATHER_CURVE: "linear",
+}
 
 SCAN_INTERVAL = timedelta(seconds=10)
 
@@ -1295,12 +1315,30 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                     CONF_DAYLIGHT_MAX_FACTOR,
                 )
             }
+            options.update(
+                (key, data[key])
+                for key, default in _WINDOW_TUNING_DEFAULTS.items()
+                if data[key] != default
+            )
         if self._weather_entity == source and self._window_options == options:
             return
         self._window_options = options
-        self._window_facades = (
-            parse_facades(data[CONF_DAYLIGHT_FACADES]) if options else ()
-        )
+        if options is not None:
+            self._window_facades = weighted_facades(
+                parse_facades(data[CONF_DAYLIGHT_FACADES]),
+                {
+                    bearing: data[key]
+                    for key, bearing in DAYLIGHT_WINDOW_BEARINGS.items()
+                    if data[key] is not None
+                },
+            )
+            self._window_weights = WeatherWeights(
+                sun=data[CONF_DAYLIGHT_SUN_WEIGHT],
+                cloud=data[CONF_DAYLIGHT_CLOUD_WEIGHT],
+                fog=data[CONF_DAYLIGHT_FOG_WEIGHT],
+                precipitation=data[CONF_DAYLIGHT_PRECIPITATION_WEIGHT],
+                curve=data[CONF_DAYLIGHT_WEATHER_CURVE],
+            )
         if (
             self._weather_entity == source
             and self._window is not None
@@ -1370,6 +1408,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             weather.state,
             weather.attributes.get("cloud_coverage"),
             facades=self._window_facades,
+            weights=self._window_weights,
             calibration=data[CONF_DAYLIGHT_CALIBRATION],
             rise=data[CONF_DAYLIGHT_RESPONSE_UP] / 100,
             fall=data[CONF_DAYLIGHT_RESPONSE_DOWN] / 100,

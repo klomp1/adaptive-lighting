@@ -56,6 +56,18 @@ for k, _, typ in const.VALIDATION_TUPLES:
         data[k] = f"{k}: {desc}"
 data[const.CONF_WEATHER_ENTITY] = "Weather source"
 data[const.CONF_DAYLIGHT_REDUCTION] = "Maximum daylight reduction"
+weight_labels = {
+    const.CONF_DAYLIGHT_WINDOW_NORTH: "North-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_EAST: "East-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_SOUTH: "South-facing windows",
+    const.CONF_DAYLIGHT_WINDOW_WEST: "West-facing windows",
+    const.CONF_DAYLIGHT_SUN_WEIGHT: "Solar elevation weight",
+    const.CONF_DAYLIGHT_CLOUD_WEIGHT: "Cloud cover weight",
+    const.CONF_DAYLIGHT_FOG_WEIGHT: "Fog weight",
+    const.CONF_DAYLIGHT_PRECIPITATION_WEIGHT: "Precipitation weight",
+    const.CONF_DAYLIGHT_WEATHER_CURVE: "Cloud cover response curve",
+}
+data.update(weight_labels)
 data.update(
     {
         const.CONF_DAYLIGHT_MODE: "Daylight model",
@@ -97,7 +109,7 @@ for service_name, dct in services.items():
     for field_name, field in dct["fields"].items():
         services_json[service_name]["fields"][field_name] = {
             "description": field["description"],
-            "name": field_name,
+            "name": weight_labels.get(field_name, field_name),
         }
 strings["services"] = services_json
 

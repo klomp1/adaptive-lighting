@@ -24,6 +24,8 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_SUNRISE_TIME,
     CONF_SUNSET_TIME,
     CONF_WEATHER_ENTITY,
+    DAYLIGHT_WEIGHT_DEFAULTS,
+    DAYLIGHT_WINDOW_BEARINGS,
     DEFAULT_INTERVAL,
     DEFAULT_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     DEFAULT_NAME,
@@ -49,7 +51,9 @@ OPTIONAL_FIELDS = {key for key, default in DEFAULT_DATA.items() if default == NO
 BASIC_DATA = {key: value for key, value in DEFAULT_DATA.items() if key in BASIC_OPTIONS}
 BASIC_DATA.pop(CONF_WEATHER_ENTITY)  # The entity picker omits an empty selection.
 ADVANCED_DATA = {
-    key: value for key, value in DEFAULT_DATA.items() if key not in BASIC_OPTIONS
+    key: value
+    for key, value in DEFAULT_DATA.items()
+    if key not in BASIC_OPTIONS and key not in DAYLIGHT_WINDOW_BEARINGS
 }
 
 
@@ -213,6 +217,19 @@ async def test_options_schema_has_each_setting_once(hass):
         "simple",
         "windows",
     ]
+    assert fields["daylight_weather_curve"]["selector"]["select"]["options"] == [
+        "linear",
+        "logarithmic",
+        "tanh",
+    ]
+    for name in (*DAYLIGHT_WINDOW_BEARINGS, *DAYLIGHT_WEIGHT_DEFAULTS):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            -1,
+            1,
+            0.01,
+        )
     for name, default in (("daylight_response_up", 30), ("daylight_response_down", 14)):
         control = fields[name]["selector"]["number"]
         assert (control["mode"], control["min"], control["max"], control["step"]) == (
@@ -568,3 +585,28 @@ async def test_window_options_validate_facades_and_bounds(hass):
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options["daylight_facades"] == ""
+
+
+async def test_window_override_zero_and_clear(hass):
+    """A saved zero is a unit weight and can be cleared on a legacy entry."""
+    key = "daylight_window_west"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_NAME: "windows", key: 0.20})
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {key: 0}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[key] == 0
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    markers = _advanced_section(form).schema.schema
+    field = next(marker for marker in markers if marker.schema == key)
+    assert field.description == {"suggested_value": 0}
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[key] == NONE_STR
