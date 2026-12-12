@@ -80,6 +80,16 @@ change_switch_settings:
           - current
           - configuration
           - factory
+    manual_brightness_threshold:
+      description: 'Maximum absolute brightness difference on the HA 0-255 scale ignored when detecting external manual brightness changes. Range 0-50; a larger difference triggers manual control when detect_non_ha_changes and take_over_control are enabled. Zero detects any nonzero difference. Explicit Home Assistant commands and color detection are unaffected.'
+      required: false
+      example: 25
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: 1
+          mode: slider
     brightness_tolerance:
       description: 'Maximum brightness difference on the HA 0-255 scale treated as redundant when skip_redundant_commands is enabled. Does not affect manual control detection.'
       required: false

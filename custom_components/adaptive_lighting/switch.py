@@ -142,6 +142,7 @@ from .const import (
     CONF_INTERCEPT,
     CONF_INTERVAL,
     CONF_LIGHTS,
+    CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     CONF_MANUAL_CONTROL,
     CONF_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     CONF_MAX_BRIGHTNESS,
@@ -177,6 +178,7 @@ from .const import (
     CONF_ZWAVE_MULTICAST,
     DEFAULT_DETECT_COLOR_MODE_CHANGES,
     DEFAULT_INTENSITY,
+    DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD,
     DOMAIN,
     EXTRA_VALIDATION,
     ICON_BRIGHTNESS,
@@ -244,7 +246,7 @@ _LOGGER = logging.getLogger(__name__)
 SCAN_INTERVAL = timedelta(seconds=10)
 
 # Consider it a significant change when attribute changes more than
-BRIGHTNESS_CHANGE = 25  # ≈10% of total range
+BRIGHTNESS_CHANGE = DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD  # ≈10% by default
 COLOR_TEMP_CHANGE = 100  # ≈3% of total range (2000-6500)
 RGB_REDMEAN_CHANGE = 80  # ≈10% of total range
 
@@ -918,6 +920,7 @@ def _attributes_have_changed(
     *,
     attributes: LightControlAttributes = LightControlAttributes.ALL,
     detect_color_mode_changes: bool = DEFAULT_DETECT_COLOR_MODE_CHANGES,
+    manual_brightness_threshold: int = BRIGHTNESS_CHANGE,
 ) -> LightControlAttributes:
     # 2023-11-19: HA core no longer removes light domain attributes when off
     # so we must protect for `None` here
@@ -929,7 +932,7 @@ def _attributes_have_changed(
         LightControlAttributes.BRIGHTNESS in attributes
         and (last_brightness := old_attributes.get(ATTR_BRIGHTNESS))
         and (current_brightness := new_attributes.get(ATTR_BRIGHTNESS))
-        and abs(current_brightness - last_brightness) > BRIGHTNESS_CHANGE
+        and abs(current_brightness - last_brightness) > manual_brightness_threshold
     ):
         _LOGGER.debug(
             "Brightness of '%s' significantly changed from %s to %s with"
@@ -1149,6 +1152,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         ]
         self._skip_redundant_commands = data[CONF_SKIP_REDUNDANT_COMMANDS]
         self._brightness_tolerance = data[CONF_BRIGHTNESS_TOLERANCE]
+        self._manual_brightness_threshold = data[CONF_MANUAL_BRIGHTNESS_THRESHOLD]
         self._zwave_multicast = data[CONF_ZWAVE_MULTICAST]
         self._intercept = data[CONF_INTERCEPT]
         self._multi_light_intercept = data[CONF_MULTI_LIGHT_INTERCEPT]
@@ -3958,6 +3962,7 @@ class AdaptiveLightingManager:
                 context=context,
                 attributes=attribute,
                 detect_color_mode_changes=switch._detect_color_mode_changes,
+                manual_brightness_threshold=switch._manual_brightness_threshold,
             )
         if changed_attributes:
             self.update_manual_control_state(

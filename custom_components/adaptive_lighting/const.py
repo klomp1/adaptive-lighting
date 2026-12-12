@@ -345,6 +345,17 @@ DOCS[CONF_BRIGHTNESS_TOLERANCE] = (
     "Does not change manual control detection."
 )
 
+CONF_MANUAL_BRIGHTNESS_THRESHOLD, DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD = (
+    "manual_brightness_threshold",
+    25,
+)
+DOCS[CONF_MANUAL_BRIGHTNESS_THRESHOLD] = (
+    "Maximum brightness difference (0-255 scale) ignored when detecting external "
+    "manual brightness changes. Range 0-50; 0 detects any nonzero difference. "
+    "Requires detect_non_ha_changes and take_over_control. "
+    "Explicit Home Assistant commands and color detection are unaffected."
+)
+
 CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST = "zwave_multicast", False
 DOCS[CONF_ZWAVE_MULTICAST] = (
     "Experimental: group compatible non-secure Z-Wave dimmers during periodic "
@@ -568,6 +579,11 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         bool,
     ),
     (CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE, int_between(0, 10)),
+    (
+        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+        DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD,
+        int_between(0, 50),
+    ),
     (CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST, bool),
     (CONF_INTERCEPT, DEFAULT_INTERCEPT, bool),
     (CONF_MULTI_LIGHT_INTERCEPT, DEFAULT_MULTI_LIGHT_INTERCEPT, bool),

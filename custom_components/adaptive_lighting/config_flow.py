@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
     CONF_BRIGHTNESS_TOLERANCE,
+    CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     CONF_INTERVAL,
     CONF_LIGHTS,
     DOMAIN,
@@ -180,17 +181,22 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             for name in optional_times:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
-            if CONF_BRIGHTNESS_TOLERANCE in flat_input:
-                value = flat_input[CONF_BRIGHTNESS_TOLERANCE]
+            for name, maximum in (
+                (CONF_BRIGHTNESS_TOLERANCE, 10),
+                (CONF_MANUAL_BRIGHTNESS_THRESHOLD, 50),
+            ):
+                if name not in flat_input:
+                    continue
+                value = flat_input[name]
                 if (
                     not isinstance(value, (int, float))
                     or isinstance(value, bool)
-                    or not 0 <= value <= 10
+                    or not 0 <= value <= maximum
                     or int(value) != value
                 ):
                     errors["base"] = "option_error"
                 else:
-                    flat_input[CONF_BRIGHTNESS_TOLERANCE] = int(value)
+                    flat_input[name] = int(value)
             if not errors:
                 return self.async_create_entry(title="", data=flat_input)
             data.update(flat_input)
@@ -208,6 +214,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
         to_replace: dict[str, Any] = {
+            CONF_MANUAL_BRIGHTNESS_THRESHOLD: NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=50, step=1, mode=NumberSelectorMode.SLIDER
+                ),
+            ),
             CONF_BRIGHTNESS_TOLERANCE: NumberSelector(
                 NumberSelectorConfig(
                     min=0, max=10, step=1, mode=NumberSelectorMode.SLIDER
