@@ -915,3 +915,86 @@ explain:
           integration: adaptive_lighting
           domain: switch
           multiple: false
+simulate:
+  description: Preview daylight, brightness and color temperature over one local day. Optionally compare two profiles or test a preset or calibration. Leaves the lights and settings unchanged.
+  fields:
+    entity_id:
+      description: Select the main Adaptive Lighting switch for the profile you want to simulate.
+      required: true
+      selector:
+        entity:
+          integration: adaptive_lighting
+          domain: switch
+          multiple: false
+    date:
+      description: Choose a date or a season. Leave both empty to simulate today.
+      selector:
+        date: null
+    season:
+      description: Use an equinox or solstice date for your hemisphere this year. Leave Date empty.
+      selector:
+        select:
+          options:
+          - spring
+          - summer
+          - autumn
+          - winter
+          translation_key: simulation_season
+    weather:
+      description: Use the same weather all day. Current conditions use a snapshot from each profile’s configured weather source.
+      default: clear
+      selector:
+        select:
+          options:
+          - clear
+          - overcast
+          - rain
+          - fog
+          - current
+          translation_key: simulation_weather
+    step_minutes:
+      description: Choose how often to report calculated values.
+      default: '60'
+      selector:
+        select:
+          options:
+          - '15'
+          - '30'
+          - '60'
+          - '120'
+          translation_key: simulation_interval
+    sleep:
+      description: Set sleep mode for the full day. Omit to use each profile’s current sleep mode.
+      selector:
+        boolean: null
+    compare_entity_id:
+      description: Select another main switch. Leave the comparison preset empty.
+      selector:
+        entity:
+          integration: adaptive_lighting
+          domain: switch
+          multiple: false
+    compare_preset:
+      description: Apply this preset to a copy of the first profile. Leave the comparison profile empty.
+      selector:
+        select:
+          options:
+          - balanced
+          - daylight
+          - rhythm
+          - strong_sun
+          - weather
+          translation_key: ambient_preset
+    ambient_lux_reference:
+      description: For Virtual daylight, set the lux level that produces full effect in the comparison only. If no comparison is selected, this tests a copy of the first profile.
+      selector:
+        number:
+          min: 100
+          max: 150000
+          step: 1
+          mode: slider
+          unit_of_measurement: lx
+    daylight_facades:
+      description: Use comma-separated azimuth:weight:half-width entries such as 180:1:90 for the comparison only. If no comparison is selected, this tests a copy of the first profile.
+      selector:
+        text: null

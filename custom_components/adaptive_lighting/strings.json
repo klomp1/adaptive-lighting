@@ -790,6 +790,52 @@
           "description": "Select the main Adaptive Lighting switch for the profile you want to inspect."
         }
       }
+    },
+    "simulate": {
+      "name": "Simulate a day of lighting",
+      "description": "Preview daylight, brightness and color temperature over one local day. Optionally compare two profiles or test a preset or calibration. Leaves the lights and settings unchanged.",
+      "fields": {
+        "entity_id": {
+          "name": "Adaptive Lighting profile",
+          "description": "Select the main Adaptive Lighting switch for the profile you want to simulate."
+        },
+        "date": {
+          "name": "Date",
+          "description": "Choose a date or a season. Leave both empty to simulate today."
+        },
+        "season": {
+          "name": "Season",
+          "description": "Use an equinox or solstice date for your hemisphere this year. Leave Date empty."
+        },
+        "weather": {
+          "name": "Weather",
+          "description": "Use the same weather all day. Current conditions use a snapshot from each profile’s configured weather source."
+        },
+        "step_minutes": {
+          "name": "Time between samples",
+          "description": "Choose how often to report calculated values."
+        },
+        "sleep": {
+          "name": "Sleep mode",
+          "description": "Set sleep mode for the full day. Omit to use each profile’s current sleep mode."
+        },
+        "compare_entity_id": {
+          "name": "Compare with another profile",
+          "description": "Select another main switch. Leave the comparison preset empty."
+        },
+        "compare_preset": {
+          "name": "Compare with a preset",
+          "description": "Apply this preset to a copy of the first profile. Leave the comparison profile empty."
+        },
+        "ambient_lux_reference": {
+          "name": "Daylight reference for comparison",
+          "description": "For Virtual daylight, set the lux level that produces full effect in the comparison only. If no comparison is selected, this tests a copy of the first profile."
+        },
+        "daylight_facades": {
+          "name": "Window directions for comparison",
+          "description": "Use comma-separated azimuth:weight:half-width entries such as 180:1:90 for the comparison only. If no comparison is selected, this tests a copy of the first profile."
+        }
+      }
     }
   },
   "entity": {
@@ -823,6 +869,31 @@
         "rhythm": "Daily rhythm",
         "strong_sun": "Brighter in sunlight",
         "weather": "Weather compensation"
+      }
+    },
+    "simulation_season": {
+      "options": {
+        "spring": "Spring",
+        "summer": "Summer",
+        "autumn": "Autumn",
+        "winter": "Winter"
+      }
+    },
+    "simulation_weather": {
+      "options": {
+        "clear": "Clear sky",
+        "overcast": "Overcast",
+        "rain": "Rain",
+        "fog": "Fog",
+        "current": "Current conditions"
+      }
+    },
+    "simulation_interval": {
+      "options": {
+        "15": "15 minutes",
+        "30": "30 minutes",
+        "60": "60 minutes",
+        "120": "120 minutes"
       }
     }
   }

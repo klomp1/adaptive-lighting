@@ -16,7 +16,7 @@
 
 **Ambient Light Control (ALC)**
 
-Test version `1.35.1-mc.4.alc.7` combines the tagged
+Test version `1.35.1-mc.4.alc.8` combines the tagged
 [mc.4 brightness and multicast controls](MULTICAST.md) with optional
 per-profile daylight compensation. ALC estimates the light available in a room
 from the sun, window directions and current weather, then adjusts the lighting
@@ -50,6 +50,33 @@ The calculation still checks current solar and weather observations on
 each read. Profiles that use clock weights also check local time down to
 the second. Independent profiles do not share a cache. The Explain action
 always calculates the contributions afresh.
+
+**Compare a day without changing a profile**
+
+In Developer Tools → Actions, choose `adaptive_lighting.simulate` and select a
+main switch. Pick a date or a season, then choose a fixed sky (clear,
+overcast, rain or fog) or the current weather. The last option repeats a
+single observation all day. No forecast is requested. Fixed skies have
+no UV reading. Leave the calendar empty for today. Seasonal shortcuts
+use 20 March, 21 June, 22 September and 21 December of the current local
+year, offset by half a year in the southern hemisphere.
+
+Choose a second switch or a preset to compare. You can also change
+`ambient_lux_reference` in Virtual mode or `daylight_facades` in Virtual
+and Windows modes for the comparison only. With no other comparison
+selected, those overrides apply to a copy of the first profile.
+The action returns samples every 15, 30, 60 (default) or 120 minutes.
+Local timestamps include the UTC offset, so a clock change can give 23 or
+25 hourly rows. The two sets of day targets show the proposed adjustments.
+The brightness and color results include the AL curve, preview setting,
+intensity and sleep. Set `sleep` to false for a daytime comparison at night.
+
+The simulator takes a snapshot of each profile. It cannot predict future
+automation calls, manual overrides, actual weather or hardware responses.
+Filters start at local midnight and advance in one-minute increments using
+the site's solar position. A simulated day can therefore differ from a
+running installation with earlier filter history or other reporting intervals.
+No light commands, configuration updates or live filter changes are made.
 
 **Start with a preset**
 

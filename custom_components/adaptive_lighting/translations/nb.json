@@ -791,6 +791,52 @@
           "description": "Velg hovedbryteren for profilen du vil undersøke."
         }
       }
+    },
+    "simulate": {
+      "name": "Simuler belysningen gjennom et døgn",
+      "description": "Forhåndsvis dagslys, lysstyrke og fargetemperatur gjennom et lokalt døgn. Du kan sammenligne to profiler eller prøve en forhåndsinnstilling eller kalibrering. Lys og innstillinger forblir uendret.",
+      "fields": {
+        "entity_id": {
+          "name": "Profil for adaptiv belysning",
+          "description": "Velg hovedbryteren for profilen du vil simulere."
+        },
+        "date": {
+          "name": "Dato",
+          "description": "Velg en dato eller en årstid. La begge feltene stå tomme for å simulere dagen i dag."
+        },
+        "season": {
+          "name": "Årstid",
+          "description": "Bruk en dato ved jevndøgn eller solverv på din halvkule i år. La datofeltet stå tomt."
+        },
+        "weather": {
+          "name": "Vær",
+          "description": "Bruk samme vær hele døgnet. «Været nå» henter et øyeblikksbilde fra værkilden i hver profil."
+        },
+        "step_minutes": {
+          "name": "Tid mellom målepunkter",
+          "description": "Velg hvor ofte de beregnede verdiene skal vises."
+        },
+        "sleep": {
+          "name": "Søvnmodus",
+          "description": "Angi søvnmodus for hele døgnet. Utelat feltet for å bruke gjeldende søvnmodus i hver profil."
+        },
+        "compare_entity_id": {
+          "name": "Sammenlign med en annen profil",
+          "description": "Velg en annen hovedbryter. La forhåndsinnstillingen for sammenligning stå tom."
+        },
+        "compare_preset": {
+          "name": "Sammenlign med en forhåndsinnstilling",
+          "description": "Prøv denne forhåndsinnstillingen på en kopi av den første profilen. La sammenligningsprofilen stå tom."
+        },
+        "ambient_lux_reference": {
+          "name": "Dagslysreferanse for sammenligning",
+          "description": "Angi hvor mange lux som gir fullt utslag i Virtuelt dagslys, kun for sammenligningen. Hvis du ikke har valgt en sammenligning, brukes en kopi av den første profilen."
+        },
+        "daylight_facades": {
+          "name": "Vindusretninger for sammenligning",
+          "description": "Angi retninger som asimut:vekt:halvbredde, for eksempel 180:1:90. Skill flere med komma. Verdiene gjelder bare for sammenligningen. Hvis du ikke har valgt en sammenligning, brukes en kopi av den første profilen."
+        }
+      }
     }
   },
   "selector": {
@@ -817,6 +863,31 @@
         "rhythm": "Døgnrytme",
         "strong_sun": "Sterkere lys i sol",
         "weather": "Værkompensasjon"
+      }
+    },
+    "simulation_season": {
+      "options": {
+        "spring": "Vår",
+        "summer": "Sommer",
+        "autumn": "Høst",
+        "winter": "Vinter"
+      }
+    },
+    "simulation_weather": {
+      "options": {
+        "clear": "Klar himmel",
+        "overcast": "Overskyet",
+        "rain": "Regn",
+        "fog": "Tåke",
+        "current": "Været nå"
+      }
+    },
+    "simulation_interval": {
+      "options": {
+        "15": "15 minutter",
+        "30": "30 minutter",
+        "60": "60 minutter",
+        "120": "120 minutter"
       }
     }
   },
