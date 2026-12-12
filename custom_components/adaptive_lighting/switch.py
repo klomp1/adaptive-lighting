@@ -129,6 +129,7 @@ from .const import (
     CONF_BRIGHTNESS_MODE,
     CONF_BRIGHTNESS_MODE_TIME_DARK,
     CONF_BRIGHTNESS_MODE_TIME_LIGHT,
+    CONF_BRIGHTNESS_TOLERANCE,
     CONF_COLOR_TEMP_MODE,
     CONF_COLOR_TEMP_MODE_TIME_DARK,
     CONF_COLOR_TEMP_MODE_TIME_LIGHT,
@@ -1147,6 +1148,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             CONF_RESET_MANUAL_CONTROL_ON_SLEEP_MODE_CHANGE
         ]
         self._skip_redundant_commands = data[CONF_SKIP_REDUNDANT_COMMANDS]
+        self._brightness_tolerance = data[CONF_BRIGHTNESS_TOLERANCE]
         self._zwave_multicast = data[CONF_ZWAVE_MULTICAST]
         self._intercept = data[CONF_INTERCEPT]
         self._multi_light_intercept = data[CONF_MULTI_LIGHT_INTERCEPT]
@@ -1602,6 +1604,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             service_data,
             split=self._separate_turn_on_commands,
             filter_by_state=self._skip_redundant_commands,
+            brightness_tolerance=self._brightness_tolerance,
             force=force,
             already_applied=already_applied,
         )

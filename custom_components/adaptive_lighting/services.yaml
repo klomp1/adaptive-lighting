@@ -80,6 +80,16 @@ change_switch_settings:
           - current
           - configuration
           - factory
+    brightness_tolerance:
+      description: 'Maximum brightness difference on the HA 0-255 scale treated as redundant when skip_redundant_commands is enabled. Does not affect manual control detection.'
+      required: false
+      example: 4
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 1
+          mode: slider
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false

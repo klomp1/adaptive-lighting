@@ -38,6 +38,8 @@ from homeassistant.util.color import (
     color_xy_to_RGB,
 )
 
+from .const import DEFAULT_BRIGHTNESS_TOLERANCE
+
 _LOGGER = logging.getLogger(__name__)
 
 COLOR_ATTRS = {  # Should ATTR_PROFILE be in here?
@@ -65,7 +67,7 @@ BRIGHTNESS_ATTRS = {
 # 'skip_redundant_commands' would keep sending them forever. The tolerance sits
 # far below the manual-control-detection threshold (BRIGHTNESS_CHANGE = 25), so
 # it cannot mask a genuine user change.
-BRIGHTNESS_TOLERANCE = 2
+BRIGHTNESS_TOLERANCE = DEFAULT_BRIGHTNESS_TOLERANCE
 
 # Home Assistant converts RGB targets to native XY with color_RGB_to_xy, rounded
 # to 3 decimals. The RGB derived from XY can drift by a few units per channel (e.g.,
@@ -285,7 +287,12 @@ def _is_xy_color_satisfied(value: Any, attributes: Mapping[str, Any]) -> bool:
     )
 
 
-def _is_attribute_satisfied(key: str, value: Any, attributes: dict[str, Any]) -> bool:
+def _is_attribute_satisfied(
+    key: str,
+    value: Any,
+    attributes: dict[str, Any],
+    brightness_tolerance: int = BRIGHTNESS_TOLERANCE,
+) -> bool:
     """Whether the light's current state already satisfies this target value."""
     if key == ATTR_RGB_COLOR:
         return _is_rgb_color_satisfied(value, attributes)
@@ -295,7 +302,7 @@ def _is_attribute_satisfied(key: str, value: Any, attributes: dict[str, Any]) ->
     if not isinstance(current, (int, float)) or not isinstance(value, (int, float)):
         return key in attributes and value == current
     if key == ATTR_BRIGHTNESS:
-        return abs(value - current) <= BRIGHTNESS_TOLERANCE
+        return abs(value - current) <= brightness_tolerance
     if key == ATTR_COLOR_TEMP_KELVIN and value > 0 and current > 0:
         # Compare in mired space: most integrations quantize color temperature
         # to whole mireds, and the kelvin error of that quantization grows
@@ -313,6 +320,7 @@ def _is_attribute_satisfied(key: str, value: Any, attributes: dict[str, Any]) ->
 def _remove_redundant_attributes(
     service_data: ServiceData,
     state: State,
+    brightness_tolerance: int = BRIGHTNESS_TOLERANCE,
 ) -> ServiceData:
     """Filter service data by removing attributes already satisfied by the state.
 
@@ -328,7 +336,7 @@ def _remove_redundant_attributes(
     return {
         k: v
         for k, v in service_data.items()
-        if not _is_attribute_satisfied(k, v, attributes)
+        if not _is_attribute_satisfied(k, v, attributes, brightness_tolerance)
     }
 
 
@@ -347,6 +355,7 @@ async def _create_service_call_data_iterator(
     hass: HomeAssistant,
     service_datas: list[ServiceData],
     filter_by_state: bool,
+    brightness_tolerance: int = BRIGHTNESS_TOLERANCE,
 ) -> AsyncGenerator[ServiceData]:
     """Enumerates and filters a list of service datas on the fly.
 
@@ -366,6 +375,7 @@ async def _create_service_call_data_iterator(
                 service_data = _remove_redundant_attributes(  # noqa: PLW2901
                     service_data,
                     state=current_entity_state,
+                    brightness_tolerance=brightness_tolerance,
                 )
 
             # Emit service data if it still contains relevant attributes (else try next)
@@ -443,6 +453,7 @@ def prepare_adaptation_data(
     filter_by_state: bool,
     force: bool,
     already_applied: LightControlAttributes = LightControlAttributes.NONE,
+    brightness_tolerance: int = BRIGHTNESS_TOLERANCE,
 ) -> AdaptationData:
     """Prepares a data object carrying all data required to execute an adaptation."""
     _LOGGER.debug(
@@ -483,6 +494,7 @@ def prepare_adaptation_data(
         hass,
         service_datas,
         filter_by_state,
+        brightness_tolerance,
     )
 
     attributes = _identify_light_control_attributes(service_data)

@@ -7,10 +7,17 @@ import voluptuous as vol
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_BRIGHTNESS_TOLERANCE,
     CONF_INTERVAL,
     CONF_LIGHTS,
     DOMAIN,
@@ -173,6 +180,17 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             for name in optional_times:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
+            if CONF_BRIGHTNESS_TOLERANCE in flat_input:
+                value = flat_input[CONF_BRIGHTNESS_TOLERANCE]
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not 0 <= value <= 10
+                    or int(value) != value
+                ):
+                    errors["base"] = "option_error"
+                else:
+                    flat_input[CONF_BRIGHTNESS_TOLERANCE] = int(value)
             if not errors:
                 return self.async_create_entry(title="", data=flat_input)
             data.update(flat_input)
@@ -190,6 +208,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
         to_replace: dict[str, Any] = {
+            CONF_BRIGHTNESS_TOLERANCE: NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=10, step=1, mode=NumberSelectorMode.SLIDER
+                ),
+            ),
             CONF_LIGHTS: EntitySelector(
                 EntitySelectorConfig(
                     domain="light",

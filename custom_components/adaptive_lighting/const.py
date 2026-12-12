@@ -338,6 +338,13 @@ DOCS[CONF_SKIP_REDUNDANT_COMMANDS] = (
     "Disable if physical light states get out of sync with HA's recorded state."
 )
 
+CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE = "brightness_tolerance", 2
+DOCS[CONF_BRIGHTNESS_TOLERANCE] = (
+    "Maximum brightness difference (0-255 scale) treated as redundant when "
+    "skip_redundant_commands is enabled. Range 0-10; 0 requires an exact match. "
+    "Does not change manual control detection."
+)
+
 CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST = "zwave_multicast", False
 DOCS[CONF_ZWAVE_MULTICAST] = (
     "Experimental: group compatible non-secure Z-Wave dimmers during periodic "
@@ -560,6 +567,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         DEFAULT_SKIP_REDUNDANT_COMMANDS,
         bool,
     ),
+    (CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE, int_between(0, 10)),
     (CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST, bool),
     (CONF_INTERCEPT, DEFAULT_INTERCEPT, bool),
     (CONF_MULTI_LIGHT_INTERCEPT, DEFAULT_MULTI_LIGHT_INTERCEPT, bool),
