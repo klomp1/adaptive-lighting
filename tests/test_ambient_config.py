@@ -30,6 +30,11 @@ def test_ambient_defaults_are_opt_in():
         "morning",
         "midday",
         "evening",
+        "lux",
+        "uv",
+        "elevation",
+        "sunrise",
+        "sunset",
     }
     assert AMBIENT_COLOR_WEIGHT_KEYS.keys() == AMBIENT_WEIGHT_KEYS.keys()
     for profile in (CONFIG_SCHEMA({DOMAIN: [{}]})[DOMAIN][0], validate(None, {})):
@@ -38,6 +43,9 @@ def test_ambient_defaults_are_opt_in():
         assert profile["ambient_range"] == 20
         assert profile.get("ambient_base_color_temp") is None
         assert profile["ambient_color_range"] == 500
+        assert profile["ambient_lux_reference"] == 10000
+        assert profile["ambient_lux_smoothing"] == 0
+        assert profile["ambient_lux_hysteresis"] == 0
         for signal in AMBIENT_WEIGHT_KEYS:
             assert profile[f"ambient_{signal}_weight"] == 0.0
             assert profile[f"ambient_color_{signal}_weight"] == 0.0
@@ -73,6 +81,21 @@ def test_ambient_defaults_are_opt_in():
         ("ambient_color_fog_weight", 1.01),
         ("ambient_color_east_weight", "nan"),
         ("ambient_color_evening_weight", None),
+        ("ambient_lux_reference", 99),
+        ("ambient_lux_reference", "150001"),
+        ("ambient_lux_reference", 100.5),
+        ("ambient_lux_smoothing", -1),
+        ("ambient_lux_smoothing", 1801),
+        ("ambient_lux_smoothing", False),
+        ("ambient_lux_hysteresis", -1),
+        ("ambient_lux_hysteresis", 26),
+        ("ambient_lux_hysteresis", "0.25"),
+        ("ambient_lux_weight", float("nan")),
+        ("ambient_color_lux_weight", 1.1),
+        ("ambient_uv_weight", True),
+        ("ambient_color_elevation_weight", -1.1),
+        ("ambient_sunrise_weight", None),
+        ("ambient_color_sunset_weight", "inf"),
     ],
 )
 def test_ambient_rejects_invalid_values(key, value):
@@ -145,3 +168,43 @@ def test_ambient_color_base_updates_and_clear(value):
     assert updated[key] == expected
     assert updated["ambient_color_range"] == 0
     assert updated["ambient_fog_weight"] == -0.5
+
+
+def test_virtual_profile_and_partial_updates_without_weather():
+    """Virtual settings are independent of weather and preserve window overrides."""
+    settings = {
+        "daylight_mode": "virtual",
+        "daylight_facades": "90:1:60,270:2:70",
+        "daylight_window_west": -1,
+        "ambient_lux_reference": 150000,
+        "ambient_lux_smoothing": 1800,
+        "ambient_lux_hysteresis": 25,
+        "ambient_lux_weight": -1,
+        "ambient_color_lux_weight": 1,
+        "ambient_color_uv_weight": 0.4,
+        "ambient_sunrise_weight": -0.1,
+        "ambient_color_sunset_weight": -0.3,
+        "ambient_elevation_weight": 0.5,
+    }
+    profile = CONFIG_SCHEMA({DOMAIN: [settings]})[DOMAIN][0]
+    action = vol.Schema(change_switch_settings_schema())
+    for validated in (profile, action(settings)):
+        stored = json.loads(json.dumps(validated, allow_nan=False))
+        assert {key: stored[key] for key in settings} == settings
+    current = validate(None, profile)
+    assert current["weather_entity"] is None
+    change = action(
+        {
+            "ambient_lux_reference": "100",
+            "ambient_lux_smoothing": 0,
+            "ambient_lux_hysteresis": 0,
+        },
+    )
+    assert "ambient_lux_weight" not in change
+    updated = validate(None, change, current)
+    assert updated["ambient_lux_reference"] == 100
+    assert updated["ambient_lux_smoothing"] == 0
+    assert updated["ambient_lux_hysteresis"] == 0
+    assert updated["ambient_lux_weight"] == -1
+    assert updated["ambient_color_lux_weight"] == 1
+    assert updated["daylight_window_west"] == -1

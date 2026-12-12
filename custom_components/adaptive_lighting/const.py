@@ -362,8 +362,9 @@ DOCS[CONF_MANUAL_BRIGHTNESS_THRESHOLD] = (
 
 CONF_WEATHER_ENTITY = "weather_entity"
 DOCS[CONF_WEATHER_ENTITY] = (
-    "Choose a weather entity for current conditions. Clearing it disables Simple and "
-    "Windows compensation. Ambient can still use dusk and time of day."
+    "Simple and Windows require a weather entity. Ambient and Virtual can use "
+    "solar position and time of day without one. Virtual assumes clear skies "
+    "for the lux estimate when weather data is missing."
 )
 CONF_DAYLIGHT_REDUCTION = "daylight_reduction"
 DOCS[CONF_DAYLIGHT_REDUCTION] = (
@@ -405,6 +406,9 @@ CONF_AMBIENT_BASE_BRIGHTNESS = "ambient_base_brightness"
 CONF_AMBIENT_RANGE = "ambient_range"
 CONF_AMBIENT_BASE_COLOR_TEMP = "ambient_base_color_temp"
 CONF_AMBIENT_COLOR_RANGE = "ambient_color_range"
+CONF_AMBIENT_LUX_REFERENCE = "ambient_lux_reference"
+CONF_AMBIENT_LUX_SMOOTHING = "ambient_lux_smoothing"
+CONF_AMBIENT_LUX_HYSTERESIS = "ambient_lux_hysteresis"
 
 _AMBIENT_SIGNALS = {
     "sun": "sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover",
@@ -419,6 +423,11 @@ _AMBIENT_SIGNALS = {
     "morning": "the morning, peaking at 8 AM local time",
     "midday": "midday, peaking at 1 PM local time",
     "evening": "the evening, peaking at 6 PM local time",
+    "lux": "estimated daylight through the configured windows",
+    "uv": "the weather entity's UV index. The effect increases from zero at index 0 to full strength at 8 or higher",
+    "elevation": "solar elevation. The effect follows the sine of the angle above the horizon and is zero below it",
+    "sunrise": "sunrise. As the sun rises, the effect peaks at 0° and fades to zero at -6° and +15°",
+    "sunset": "sunset. As the sun descends, the effect peaks at 0° and fades to zero at +15° and -6°",
 }
 AMBIENT_WEIGHT_KEYS = {
     signal: f"ambient_{signal}_weight" for signal in _AMBIENT_SIGNALS
@@ -429,17 +438,17 @@ AMBIENT_COLOR_WEIGHT_KEYS = {
 
 DOCS.update(
     {
-        CONF_DAYLIGHT_MODE: "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to adjust brightness and color temperature independently with sun, weather and time of day.",
-        CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
+        CONF_DAYLIGHT_MODE: "Simple uses solar elevation. Windows filters a daylight factor. Ambient adjusts brightness and color temperature independently. Virtual uses the Ambient settings and adds estimated outdoor lux weighted by window direction.",
+        CONF_DAYLIGHT_FACADES: "Windows and Virtual modes. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Only Windows uses the cardinal sliders to override these weights.",
         **{
-            key: f"Set the total weight of windows facing {bearing}°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width."
+            key: f"Windows only. Set the total weight of windows facing {bearing}°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width."
             for key, bearing in DAYLIGHT_WINDOW_BEARINGS.items()
         },
         CONF_DAYLIGHT_SUN_WEIGHT: "Windows model. Scale the daylight from solar elevation. Use -1 for no contribution, 0 for normal and +1 for double.",
         CONF_DAYLIGHT_CLOUD_WEIGHT: "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
         CONF_DAYLIGHT_FOG_WEIGHT: "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
         CONF_DAYLIGHT_PRECIPITATION_WEIGHT: "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
-        CONF_DAYLIGHT_WEATHER_CURVE: "Windows and Ambient models. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
+        CONF_DAYLIGHT_WEATHER_CURVE: "Windows, Ambient and Virtual modes. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range. The lux estimate uses its own cloud model.",
         CONF_DAYLIGHT_CALIBRATION: "Windows model. Add this offset to lighting demand before applying the factor limits.",
         CONF_DAYLIGHT_RESPONSE_UP: "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
         CONF_DAYLIGHT_RESPONSE_DOWN: "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
@@ -447,25 +456,34 @@ DOCS.update(
         CONF_DAYLIGHT_MAX_FACTOR: "Windows model. Highest allowed daylight factor (0-1).",
         CONF_DAYLIGHT_FALLBACK_FACTOR: "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
         CONF_DAYLIGHT_APPLY_TO_PROFILE: (
-            "Apply daytime brightness compensation in Windows and Ambient modes. "
-            "Ambient also adjusts color temperature. Turn off to preview the results "
-            "in the switch attributes. In Ambient mode, look for `ambient_brightness_pct` "
+            "Apply daytime brightness compensation in Windows, Ambient and Virtual modes. "
+            "Ambient and Virtual also adjust color temperature. Turn off to preview the results "
+            "in the switch attributes. In Ambient and Virtual modes, look for `ambient_brightness_pct` "
             "and `ambient_color_temp_kelvin`."
         ),
-        CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient model. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.",
-        CONF_AMBIENT_RANGE: "Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
+        CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient and Virtual modes. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.",
+        CONF_AMBIENT_RANGE: "Ambient and Virtual modes. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
+        CONF_AMBIENT_LUX_REFERENCE: (
+            "Virtual only. Set the lux level for full effect after weighting outdoor light by window direction. "
+            "The estimate requires solar elevation from `sun.sun`. See `ambient_estimated_lux` "
+            "for outdoor lux and `ambient_light_factor` for the resulting 0-1 signal."
+        ),
+        CONF_AMBIENT_LUX_SMOOTHING: "Virtual only. Set the time constant in seconds for exponential smoothing of the daylight signal. Zero disables smoothing.",
+        CONF_AMBIENT_LUX_HYSTERESIS: "Virtual only. Ignore small changes in the daylight signal. Set the threshold as a percentage of the full signal. Zero disables this filter.",
         **{
             AMBIENT_WEIGHT_KEYS[signal]: (
-                f"Ambient model. Adjust brightness for {description}. "
+                f"{'Virtual only' if signal == 'lux' else 'Ambient and Virtual modes'}. "
+                f"Adjust brightness for {description}. "
                 "Positive values brighten, negative values dim and zero ignores this input."
             )
             for signal, description in _AMBIENT_SIGNALS.items()
         },
-        CONF_AMBIENT_BASE_COLOR_TEMP: "Ambient model. Set the neutral daytime color temperature in kelvin. Clear to use the profile maximum. Choose a lower value to leave room for cooler light. The profile limits still apply.",
-        CONF_AMBIENT_COLOR_RANGE: "Ambient model. Set the maximum color temperature change in either direction in kelvin. The color weights add together before this limit applies.",
+        CONF_AMBIENT_BASE_COLOR_TEMP: "Ambient and Virtual modes. Set the neutral daytime color temperature in kelvin. Clear to use the profile maximum. Choose a lower value to leave room for cooler light. The profile limits still apply.",
+        CONF_AMBIENT_COLOR_RANGE: "Ambient and Virtual modes. Set the maximum color temperature change in either direction in kelvin. The color weights add together before this limit applies.",
         **{
             AMBIENT_COLOR_WEIGHT_KEYS[signal]: (
-                f"Ambient model. Adjust color temperature for {description}. "
+                f"{'Virtual only' if signal == 'lux' else 'Ambient and Virtual modes'}. "
+                f"Adjust color temperature for {description}. "
                 "Positive values make the light cooler, negative values make it warmer and zero ignores this input."
             )
             for signal, description in _AMBIENT_SIGNALS.items()
@@ -647,7 +665,7 @@ class ProfileSlider(selector.NumberSelector):
     """Reject booleans and non-finite numbers before the UI coerces them."""
 
     def __call__(self, data: Any) -> float:
-        """Require whole numbers for percentage and kelvin controls."""
+        """Require whole numbers for sliders with a step of one."""
         value = super().__call__(_finite_number(data))
         return _whole_number(value) if self.config.get("step") == 1 else value
 
@@ -672,6 +690,9 @@ PROFILE_SLIDERS = {
     CONF_AMBIENT_RANGE: (0, 100, 1),
     CONF_AMBIENT_BASE_COLOR_TEMP: (1000, 10000, 1),
     CONF_AMBIENT_COLOR_RANGE: (0, 9000, 1),
+    CONF_AMBIENT_LUX_REFERENCE: (100, 150000, 1),
+    CONF_AMBIENT_LUX_SMOOTHING: (0, 1800, 1),
+    CONF_AMBIENT_LUX_HYSTERESIS: (0, 25, 1),
 }
 
 _SLIDER_VALIDATORS: dict[str, vol.All | vol.Any] = {
@@ -699,7 +720,7 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         "simple",
         selector.SelectSelector(
             selector.SelectSelectorConfig(
-                options=["simple", "windows", "ambient"],
+                options=["simple", "windows", "ambient", "virtual"],
                 mode=selector.SelectSelectorMode.DROPDOWN,
                 translation_key=CONF_DAYLIGHT_MODE,
             ),
@@ -754,6 +775,9 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         (key, 0.0, _SLIDER_VALIDATORS[key])
         for key in AMBIENT_COLOR_WEIGHT_KEYS.values()
     ),
+    (CONF_AMBIENT_LUX_REFERENCE, 10000, _SLIDER_VALIDATORS[CONF_AMBIENT_LUX_REFERENCE]),
+    (CONF_AMBIENT_LUX_SMOOTHING, 0, _SLIDER_VALIDATORS[CONF_AMBIENT_LUX_SMOOTHING]),
+    (CONF_AMBIENT_LUX_HYSTERESIS, 0, _SLIDER_VALIDATORS[CONF_AMBIENT_LUX_HYSTERESIS]),
 ]
 
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [

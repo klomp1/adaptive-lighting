@@ -226,6 +226,7 @@ async def test_options_schema_has_each_setting_once(hass):
         "simple",
         "windows",
         "ambient",
+        "virtual",
     ]
     assert fields["daylight_weather_curve"]["selector"]["select"]["options"] == [
         "linear",
@@ -276,9 +277,12 @@ async def test_options_schema_has_each_setting_once(hass):
         == "%"
     )
     assert "unit_of_measurement" not in fields["ambient_range"]["selector"]["number"]
-    for name, minimum, maximum in (
-        ("ambient_base_color_temp", 1000, 10000),
-        ("ambient_color_range", 0, 9000),
+    for name, minimum, maximum, unit in (
+        ("ambient_base_color_temp", 1000, 10000, "K"),
+        ("ambient_color_range", 0, 9000, "K"),
+        ("ambient_lux_reference", 100, 150000, "lx"),
+        ("ambient_lux_smoothing", 0, 1800, "s"),
+        ("ambient_lux_hysteresis", 0, 25, "%"),
     ):
         control = fields[name]["selector"]["number"]
         assert (control["mode"], control["min"], control["max"], control["step"]) == (
@@ -287,7 +291,10 @@ async def test_options_schema_has_each_setting_once(hass):
             maximum,
             1,
         )
-        assert control["unit_of_measurement"] == "K"
+        assert control["unit_of_measurement"] == unit
+    assert fields["ambient_lux_reference"]["default"] == 10000
+    assert fields["ambient_lux_smoothing"]["default"] == 0
+    assert fields["ambient_lux_hysteresis"]["default"] == 0
     assert fields["ambient_color_range"]["default"] == 500
     assert "default" not in fields["ambient_base_color_temp"]
     assert fields["min_brightness"]["default"] == 12
@@ -664,7 +671,7 @@ async def test_window_override_zero_and_clear(hass):
 
 
 @pytest.mark.parametrize("source", [SOURCE_IMPORT, "user"])
-@pytest.mark.parametrize("mode", ["windows", "ambient"])
+@pytest.mark.parametrize("mode", ["windows", "ambient", "virtual"])
 async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
     """Keep the configured source, explicit zero and the authoritative weather curve."""
     entry = MockConfigEntry(
@@ -684,12 +691,16 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
             "ambient_base_color_temp": 4200,
             "ambient_color_range": 750,
             "ambient_color_fog_weight": 0,
+            "ambient_lux_reference": 15000,
+            "ambient_lux_weight": 0,
+            "ambient_color_sunrise_weight": -0.3,
         },
         options={
             "daylight_weather_curve": "tanh",
             "ambient_sun_weight": 0.8,
             "ambient_color_fog_weight": 0.65,
             "ambient_base_color_temp": NONE_STR,
+            "ambient_lux_weight": 0.6,
         },
     )
     entry.add_to_hass(hass)
@@ -718,10 +729,14 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
         "ambient_base_color_temp": 4200 if source == SOURCE_IMPORT else NONE_STR,
         "ambient_color_range": 750,
         "ambient_color_fog_weight": 0 if source == SOURCE_IMPORT else 0.65,
+        "ambient_lux_reference": 15000,
+        "ambient_lux_weight": 0 if source == SOURCE_IMPORT else 0.6,
+        "ambient_color_sunrise_weight": -0.3,
     }
 
 
-async def test_ambient_options_round_trip(hass):
+@pytest.mark.parametrize("mode", ["ambient", "virtual"])
+async def test_ambient_options_round_trip(hass, mode):
     """Save the selected ambient model and keep the independent Windows weights."""
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -742,11 +757,16 @@ async def test_ambient_options_round_trip(hass):
         ("ambient_base_color_temp", 999),
         ("ambient_color_sun_weight", True),
         ("ambient_color_fog_weight", 1.01),
+        ("ambient_lux_reference", 99),
+        ("ambient_lux_smoothing", 10.5),
+        ("ambient_lux_hysteresis", True),
+        ("ambient_color_lux_weight", -1.1),
+        ("ambient_uv_weight", float("inf")),
     ):
         with pytest.raises(InvalidData):
             await hass.config_entries.options.async_configure(
                 form["flow_id"],
-                user_input={"daylight_mode": "ambient", "advanced": {key: value}},
+                user_input={"daylight_mode": mode, "advanced": {key: value}},
             )
     advanced = {
         "ambient_base_brightness": 80,
@@ -758,21 +778,31 @@ async def test_ambient_options_round_trip(hass):
         "ambient_color_range": 900,
         "ambient_color_sun_weight": -0.65,
         "ambient_color_fog_weight": 1,
+        "ambient_lux_reference": 25000,
+        "ambient_lux_smoothing": 120,
+        "ambient_lux_hysteresis": 3,
+        "ambient_lux_weight": -1,
+        "ambient_color_lux_weight": 0.5,
+        "ambient_uv_weight": 1,
+        "ambient_color_sunset_weight": -0.35,
         "daylight_weather_curve": "tanh",
         "daylight_apply_to_profile": False,
     }
     result = await hass.config_entries.options.async_configure(
         form["flow_id"],
-        user_input={"daylight_mode": "ambient", "advanced": advanced},
+        user_input={"daylight_mode": mode, "advanced": advanced},
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options["daylight_mode"] == "ambient"
+    assert entry.options["daylight_mode"] == mode
     assert entry.options["daylight_sun_weight"] == -0.8
     assert isinstance(entry.options["ambient_base_brightness"], int)
     assert isinstance(entry.options["ambient_range"], int)
     assert isinstance(entry.options["ambient_color_range"], int)
+    assert isinstance(entry.options["ambient_lux_reference"], int)
+    assert isinstance(entry.options["ambient_lux_smoothing"], int)
+    assert isinstance(entry.options["ambient_lux_hysteresis"], int)
     form = await hass.config_entries.options.async_init(entry.entry_id)
-    assert _schema_defaults(form["data_schema"])["daylight_mode"] == "ambient"
+    assert _schema_defaults(form["data_schema"])["daylight_mode"] == mode
     defaults = _schema_defaults(_advanced_section(form).schema)
     assert {key: defaults[key] for key in advanced} == advanced
 

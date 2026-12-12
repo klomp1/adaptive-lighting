@@ -81,6 +81,9 @@ field_labels = {
     const.CONF_AMBIENT_RANGE: "Ambient · Maximum brightness change (percentage points)",
     const.CONF_AMBIENT_BASE_COLOR_TEMP: "Ambient · Base color temperature",
     const.CONF_AMBIENT_COLOR_RANGE: "Ambient · Maximum color temperature change",
+    const.CONF_AMBIENT_LUX_REFERENCE: "Virtual · Daylight reference",
+    const.CONF_AMBIENT_LUX_SMOOTHING: "Virtual · Smoothing time",
+    const.CONF_AMBIENT_LUX_HYSTERESIS: "Virtual · Hysteresis",
 }
 ambient_labels = {
     "sun": "Sunlight",
@@ -95,13 +98,19 @@ ambient_labels = {
     "morning": "Morning",
     "midday": "Midday",
     "evening": "Evening",
+    "lux": "Estimated daylight",
+    "uv": "UV index",
+    "elevation": "Solar elevation",
+    "sunrise": "Sunrise",
+    "sunset": "Sunset",
 }
 for channel, weight_keys in (
     ("Brightness", const.AMBIENT_WEIGHT_KEYS),
     ("Color temperature", const.AMBIENT_COLOR_WEIGHT_KEYS),
 ):
     for signal, key in weight_keys.items():
-        field_labels[key] = f"Ambient · {channel} · {ambient_labels[signal]}"
+        model = "Virtual" if signal == "lux" else "Ambient"
+        field_labels[key] = f"{model} · {channel} · {ambient_labels[signal]}"
 data.update(field_labels)
 basic_data, advanced_data = _partition_options(data)
 basic_descriptions, advanced_descriptions = _partition_options(data_description)

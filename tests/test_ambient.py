@@ -20,6 +20,8 @@ def _adjust(
     hour=13,
     span=20,
     curve="linear",
+    uv_index=None,
+    light_factor=None,
 ):
     return ambient_adjustment(
         elevation,
@@ -31,6 +33,8 @@ def _adjust(
         weights=weights,
         span=span,
         curve=curve,
+        uv_index=uv_index,
+        light_factor=light_factor,
     )
 
 
@@ -188,3 +192,53 @@ def test_sun_and_dusk_preview(elevation, condition, cloud, brightness):
     weights = AmbientWeights(sun=0.5, twilight=-1)
     points = _adjust(weights, elevation=elevation, condition=condition, cloud=cloud)
     assert round(90 + points) == brightness
+
+
+@pytest.mark.parametrize(
+    ("uv", "points"),
+    [
+        (None, 0),
+        ("unknown", 0),
+        (True, 0),
+        (-1, 0),
+        (float("inf"), 0),
+        (0, 0),
+        ("0.2", 0.5),
+        (4, 10),
+        (8, 20),
+        (14, 20),
+    ],
+)
+def test_uv_is_independent_of_lux_and_solar_coordinates(uv, points):
+    assert _adjust(AmbientWeights(uv=1), elevation=None, uv_index=uv) == points
+    assert _adjust(AmbientWeights(lux=1), uv_index=uv, light_factor=0.25) == 5
+
+
+@pytest.mark.parametrize(
+    ("elevation", "points"),
+    [(None, 0), (-6, 0), (0, 0), (30, 10), (90, 20)],
+)
+def test_elevation_does_not_require_sunny_weather(elevation, points):
+    assert _adjust(
+        AmbientWeights(elevation=-1),
+        elevation=elevation,
+        condition="fog",
+    ) == pytest.approx(-points)
+
+
+@pytest.mark.parametrize(
+    ("elevation", "points"),
+    [(None, 0), (-7, 0), (-6, 0), (-3, 10), (0, 20), (7.5, 10), (15, 0), (30, 0)],
+)
+def test_rising_and_setting_use_opposite_halves_of_the_day(elevation, points):
+    weights = AmbientWeights(sunrise=1, sunset=-1)
+    assert _adjust(weights, elevation=elevation, rising=True) == points
+    assert _adjust(weights, elevation=elevation, rising=False) == -points
+    assert _adjust(weights, elevation=elevation, rising=None) == 0
+
+
+def test_signed_solar_inputs_share_the_total_limit():
+    weights = AmbientWeights(lux=1, uv=1, elevation=-0.5)
+    assert _adjust(weights, elevation=90, uv_index=4, light_factor=0.5) == 10
+    assert _adjust(weights, elevation=90, uv_index=8, light_factor=1) == 20
+    assert _adjust(weights, elevation=None, uv_index=None, light_factor=None) == 0

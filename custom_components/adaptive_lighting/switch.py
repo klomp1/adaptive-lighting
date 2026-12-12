@@ -116,7 +116,7 @@ from .adaptation_utils import (
     prepare_adaptation_data,
     rgb_comparison_target,
 )
-from .ambient import AmbientProfile, AmbientWeights, ambient_adjustment
+from .ambient import AmbientProfile, AmbientWeights, VirtualSettings, ambient_adjustment
 from .color_and_brightness import SunLightSettings, color_temperature_to_planckian_xy
 from .const import (
     ADAPT_BRIGHTNESS_SWITCH,
@@ -132,6 +132,9 @@ from .const import (
     CONF_AMBIENT_BASE_BRIGHTNESS,
     CONF_AMBIENT_BASE_COLOR_TEMP,
     CONF_AMBIENT_COLOR_RANGE,
+    CONF_AMBIENT_LUX_HYSTERESIS,
+    CONF_AMBIENT_LUX_REFERENCE,
+    CONF_AMBIENT_LUX_SMOOTHING,
     CONF_AMBIENT_RANGE,
     CONF_AUTORESET_CONTROL,
     CONF_BRIGHTNESS_MODE,
@@ -236,6 +239,7 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
+from .virtual_daylight import VirtualDaylight, estimate_daylight
 from .window_daylight import (
     WeatherWeights,
     WindowDaylight,
@@ -287,14 +291,19 @@ _WINDOW_TUNING_DEFAULTS = {
     CONF_DAYLIGHT_WEATHER_CURVE: "linear",
 }
 
+_AMBIENT_MODES = ("ambient", "virtual")
 _AMBIENT_OPTIONS = {
     CONF_WEATHER_ENTITY,
     CONF_DAYLIGHT_MODE,
     CONF_DAYLIGHT_WEATHER_CURVE,
     CONF_DAYLIGHT_APPLY_TO_PROFILE,
+    CONF_DAYLIGHT_FACADES,
     CONF_AMBIENT_BASE_BRIGHTNESS,
     CONF_AMBIENT_BASE_COLOR_TEMP,
     CONF_AMBIENT_COLOR_RANGE,
+    CONF_AMBIENT_LUX_HYSTERESIS,
+    CONF_AMBIENT_LUX_REFERENCE,
+    CONF_AMBIENT_LUX_SMOOTHING,
     CONF_AMBIENT_RANGE,
     *AMBIENT_WEIGHT_KEYS.values(),
     *AMBIENT_COLOR_WEIGHT_KEYS.values(),
@@ -562,7 +571,8 @@ async def handle_change_switch_settings(
             force=True,
         )
     elif (
-        switch._ambient_weights is not None or previous[CONF_DAYLIGHT_MODE] == "ambient"
+        switch._ambient_weights is not None
+        or previous[CONF_DAYLIGHT_MODE] in _AMBIENT_MODES
     ):
         switch.async_write_ha_state()
 
@@ -1151,6 +1161,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._weather_entity: str | None = None
         self._weather = WeatherDaylight()
         self._ambient_weights: AmbientProfile | None = None
+        self._virtual: VirtualDaylight | None = None
+        self._estimated_lux: int | None = None
+        self._light_factor: float | None = None
         self._window: WindowDaylight | None = None
         self._window_start_pending = False
         self._window_options: dict[str, Any] | None = None
@@ -1375,17 +1388,31 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         """Rebind only for source or model changes, keeping a live filter when tuning."""
         source = data[CONF_WEATHER_ENTITY]
         ambient = None
-        if data[CONF_DAYLIGHT_MODE] == "ambient":
-            ambient = AmbientProfile(
-                brightness=AmbientWeights(
-                    **{name: data[key] for name, key in AMBIENT_WEIGHT_KEYS.items()},
-                ),
-                color_temp=AmbientWeights(
+        virtual = None
+        if data[CONF_DAYLIGHT_MODE] == "virtual":
+            virtual = VirtualSettings(
+                facades=parse_facades(data[CONF_DAYLIGHT_FACADES]),
+                reference=data[CONF_AMBIENT_LUX_REFERENCE],
+                smoothing=data[CONF_AMBIENT_LUX_SMOOTHING],
+                hysteresis=data[CONF_AMBIENT_LUX_HYSTERESIS],
+            )
+        if data[CONF_DAYLIGHT_MODE] in _AMBIENT_MODES:
+
+            def channel_weights(keys: dict[str, str]) -> AmbientWeights:
+                # Keep stored lux settings dormant outside Virtual, including the
+                # choice between the legacy and compensated Kelvin rounding paths.
+                return AmbientWeights(
                     **{
                         name: data[key]
-                        for name, key in AMBIENT_COLOR_WEIGHT_KEYS.items()
+                        for name, key in keys.items()
+                        if name != "lux" or virtual is not None
                     },
-                ),
+                )
+
+            ambient = AmbientProfile(
+                virtual=virtual,
+                brightness=channel_weights(AMBIENT_WEIGHT_KEYS),
+                color_temp=channel_weights(AMBIENT_COLOR_WEIGHT_KEYS),
             )
         options = None
         if source and data[CONF_DAYLIGHT_MODE] == "windows":
@@ -1412,6 +1439,13 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             and self._ambient_weights == ambient
         ):
             return
+        previous_virtual = (
+            self._ambient_weights.virtual if self._ambient_weights else None
+        )
+        if previous_virtual != virtual or self._weather_entity != source:
+            # Changing a channel weight must not discard the room's daylight history.
+            self._virtual = VirtualDaylight() if virtual else None
+            self._estimated_lux = self._light_factor = None
         self._ambient_weights = ambient
         self._window_options = options
         if options is not None:
@@ -1448,10 +1482,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
     def _daylight_factor(self) -> float:
         return self._weather.value(dt_util.utcnow())
 
-    def _ambient_adjustment(self, weights: AmbientWeights, span: int) -> float:
-        """Apply one channel's weights to current observations."""
-        if not span or weights == _NEUTRAL_WEIGHTS:
-            return 0.0
+    def _ambient_inputs(
+        self,
+    ) -> tuple[float | None, float | None, bool | None, State | None]:
+        """Discard unavailable states and invalid solar coordinates independently."""
         sun = self.hass.states.get("sun.sun")
         solar = (
             sun.attributes
@@ -1465,17 +1499,62 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         )
         if weather is not None and weather.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
             weather = None
+        rising = solar.get("rising")
+        return (
+            elevation if elevation is not None and -90 <= elevation <= 90 else None,
+            azimuth if azimuth is not None and 0 <= azimuth <= 360 else None,
+            rising if isinstance(rising, bool) else None,
+            weather,
+        )
+
+    def _sample_virtual(self, settings: VirtualSettings) -> None:
+        """Update once per observation or timer tick, never once per light."""
+        assert self._virtual is not None
+        elevation, azimuth, _, weather = self._ambient_inputs()
+        if elevation is None:
+            self._estimated_lux = None
+            raw = None
+        else:
+            self._estimated_lux, raw = estimate_daylight(
+                elevation,
+                azimuth,
+                weather.state if weather is not None else "",
+                (
+                    weather.attributes.get("cloud_coverage")
+                    if weather is not None
+                    else None
+                ),
+                facades=settings.facades,
+                reference=settings.reference,
+            )
+        factor = self._virtual.update(
+            raw,
+            dt_util.utcnow().timestamp(),
+            smoothing=settings.smoothing,
+            hysteresis=settings.hysteresis,
+        )
+        self._light_factor = round(factor, 4) if factor is not None else None
+
+    def _ambient_adjustment(self, weights: AmbientWeights, span: int) -> float:
+        """Apply one channel's weights to current observations."""
+        if not span or weights == _NEUTRAL_WEIGHTS:
+            return 0.0
+        elevation, azimuth, rising, weather = self._ambient_inputs()
         now = dt_util.now()
         return ambient_adjustment(
-            elevation if elevation is not None and -90 <= elevation <= 90 else 0.0,
-            azimuth if azimuth is not None and 0 <= azimuth <= 360 else None,
-            solar.get("rising"),
+            elevation,
+            azimuth,
+            rising,
             weather.state if weather is not None else "",
             weather.attributes.get("cloud_coverage") if weather is not None else None,
             now.hour + now.minute / 60 + now.second / 3600,
             weights=weights,
             span=span,
             curve=self._current_settings[CONF_DAYLIGHT_WEATHER_CURVE],
+            light_factor=self._light_factor,
+            uv_index=(
+                weather.attributes.get("uv_index") if weather is not None else None
+            ),
         )
 
     def _ambient_brightness(self) -> int:
@@ -1633,6 +1712,17 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             weather_changed,
         )
 
+    def _ambient_attributes(self) -> dict[str, int | float | None]:
+        """Return the profile's daytime targets and optional virtual diagnostics."""
+        values: dict[str, int | float | None] = {
+            "ambient_brightness_pct": self._ambient_brightness(),
+            "ambient_color_temp_kelvin": self._ambient_color_temp(),
+        }
+        if self._virtual is not None:
+            values["ambient_estimated_lux"] = self._estimated_lux
+            values["ambient_light_factor"] = self._light_factor
+        return values
+
     def _bind_ambient(self, weights: AmbientProfile) -> None:
         """Publish changes without adapting lights outside the normal AL cycle."""
 
@@ -1640,13 +1730,12 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         def refresh(_: Event[EventStateChangedData] | datetime.datetime) -> None:
             if self._ambient_weights is not weights or not self._weather_attached:
                 return
+            if weights.virtual is not None:
+                self._sample_virtual(weights.virtual)
             current = self.hass.states.get(self.entity_id)
-            if (
-                current is None
-                or current.attributes.get("ambient_brightness_pct")
-                != self._ambient_brightness()
-                or current.attributes.get("ambient_color_temp_kelvin")
-                != self._ambient_color_temp()
+            if current is None or any(
+                current.attributes.get(key) != value
+                for key, value in self._ambient_attributes().items()
             ):
                 self.async_write_ha_state()
 
@@ -1654,10 +1743,19 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if self._weather_entity:
             sources.append(self._weather_entity)
         remove = [async_track_state_change_event(self.hass, sources, refresh)]
-        if weights.uses_clock:
-            # Keep clock-only previews current even with AL and Sun switched off.
+        smoothing = 0
+        if weights.virtual is not None:
+            self._sample_virtual(weights.virtual)
+            smoothing = weights.virtual.smoothing
+        if weights.uses_clock or smoothing:
+            # One shared timer lets a smoothed step settle between observations.
+            seconds = min(60, max(1, smoothing // 3)) if smoothing else 60
             remove.append(
-                async_track_time_interval(self.hass, refresh, timedelta(minutes=1)),
+                async_track_time_interval(
+                    self.hass,
+                    refresh,
+                    timedelta(seconds=seconds),
+                ),
             )
 
         @callback
@@ -1869,12 +1967,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         """Return the attributes of the switch."""
         extra_state_attributes: dict[str, Any] = {"configuration": self._config}
         if self._ambient_weights is not None:
-            extra_state_attributes["ambient_brightness_pct"] = (
-                self._ambient_brightness()
-            )
-            extra_state_attributes["ambient_color_temp_kelvin"] = (
-                self._ambient_color_temp()
-            )
+            extra_state_attributes.update(self._ambient_attributes())
         if self._window is not None:
             extra_state_attributes["daylight_factor"] = self._window_factor()
             extra_state_attributes["daylight_raw_factor"] = self._window.raw

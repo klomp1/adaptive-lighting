@@ -1,9 +1,11 @@
 """Combine signed solar, weather and time adjustments to brightness and white point."""
 
+import math
 from dataclasses import dataclass
 
 from .window_daylight import (
     PRECIPITATION,
+    Facades,
     cloud_opacity,
     finite_number,
     window_exposure,
@@ -11,6 +13,24 @@ from .window_daylight import (
 
 # Infer cloud cover only where the condition itself describes cloudiness.
 _CLOUD_FALLBACK = {"partlycloudy": 50.0, "cloudy": 100.0, "windy-variant": 100.0}
+
+
+def cloud_percentage(condition: str, cloud: object) -> float:
+    """Use the reported coverage, falling back to the sky condition."""
+    coverage = finite_number(cloud)
+    if coverage is None or not 0 <= coverage <= 100:
+        return _CLOUD_FALLBACK.get(condition.lower(), 0.0)
+    return coverage
+
+
+@dataclass(frozen=True)
+class VirtualSettings:
+    """Settings that affect the estimated light factor and its history."""
+
+    facades: Facades
+    reference: int
+    smoothing: int
+    hysteresis: int
 
 
 @dataclass(frozen=True)
@@ -29,6 +49,11 @@ class AmbientWeights:
     morning: float = 0.0
     midday: float = 0.0
     evening: float = 0.0
+    lux: float = 0.0
+    uv: float = 0.0
+    elevation: float = 0.0
+    sunrise: float = 0.0
+    sunset: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -37,6 +62,7 @@ class AmbientProfile:
 
     brightness: AmbientWeights
     color_temp: AmbientWeights
+    virtual: VirtualSettings | None = None
 
     @property
     def uses_clock(self) -> bool:
@@ -59,7 +85,7 @@ def _time_weight(hour: float, weights: AmbientWeights) -> float:
 
 
 def ambient_adjustment(
-    elevation: float,
+    elevation: float | None,
     azimuth: float | None,
     rising: bool | None,
     condition: str,
@@ -69,6 +95,8 @@ def ambient_adjustment(
     weights: AmbientWeights,
     span: int,
     curve: str,
+    light_factor: float | None = None,
+    uv_index: object = None,
 ) -> float:
     """Return an adjustment in the span's units (percentage points or kelvin).
 
@@ -77,16 +105,25 @@ def ambient_adjustment(
     requires a sunny or partly cloudy condition.
     """
     condition = condition.lower()
-    coverage = finite_number(cloud)
-    if coverage is None or not 0 <= coverage <= 100:
-        coverage = _CLOUD_FALLBACK.get(condition, 0.0)
-    opacity = cloud_opacity(coverage, curve)
+    opacity = cloud_opacity(cloud_percentage(condition, cloud), curve)
     adjustment = _time_weight(hour, weights) + opacity * weights.cloud
     if condition == "fog":
         adjustment += weights.fog
     elif condition in PRECIPITATION:
         adjustment += weights.precipitation
 
+    if light_factor is not None:
+        adjustment += light_factor * weights.lux
+    uv = finite_number(uv_index)
+    if uv is not None and uv > 0:
+        adjustment += min(1.0, uv / 8) * weights.uv
+    if elevation is None:
+        return span * max(-1.0, min(1.0, adjustment))
+
+    adjustment += math.sin(math.radians(max(0.0, elevation))) * weights.elevation
+    if rising is True or rising is False:
+        horizon = max(0.0, 1.0 - abs(elevation) / (6 if elevation < 0 else 15))
+        adjustment += horizon * (weights.sunrise if rising else weights.sunset)
     if elevation > 0 and condition in ("sunny", "partlycloudy"):
         direct = min(1.0, elevation / 15) * (1.0 - opacity)
         adjustment += direct * weights.sun
