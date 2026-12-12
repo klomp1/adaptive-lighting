@@ -10,6 +10,7 @@ from .const import (
     DOCS_APPLY,
     DOCS_MANUAL_CONTROL,
     SET_MANUAL_CONTROL_SCHEMA,
+    VALID_WEATHER_ENTITY,
     VALIDATION_TUPLES,
     apply_service_schema,
 )
@@ -41,6 +42,8 @@ def _format_voluptuous_instance(instance: vol.All) -> str:
 
 def _type_to_str(type_: Any) -> str:  # noqa: PLR0911
     """Convert a (voluptuous) type to a string."""
+    if type_ is VALID_WEATHER_ENTITY:
+        return "weather `entity_id`"
     if type_ == cv.entity_ids:
         return "list of `entity_id`s"
     if type_ in (bool, int, float, str):

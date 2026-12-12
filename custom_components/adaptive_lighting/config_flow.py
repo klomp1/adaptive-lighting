@@ -7,12 +7,20 @@ import voluptuous as vol
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_DAYLIGHT_REDUCTION,
     CONF_INTERVAL,
     CONF_LIGHTS,
+    CONF_WEATHER_ENTITY,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
@@ -162,7 +170,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if (interval := data[CONF_INTERVAL]) is not None:
             form_data[CONF_INTERVAL] = interval.total_seconds()
 
-        optional_times = {
+        optional_fields = {
             name for name, default, _ in VALIDATION_TUPLES if default == NONE_STR
         }
         errors: dict[str, str] = {}
@@ -170,7 +178,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             flat_input = self._flatten_section_input(user_input)
             # Explicitly override legacy values in entry.data when fields are cleared.
             flat_input.setdefault(CONF_LIGHTS, [])
-            for name in optional_times:
+            for name in optional_fields:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
             if not errors:
@@ -190,6 +198,16 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
         to_replace: dict[str, Any] = {
+            CONF_WEATHER_ENTITY: EntitySelector(EntitySelectorConfig(domain="weather")),
+            CONF_DAYLIGHT_REDUCTION: NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=1,
+                    mode=NumberSelectorMode.SLIDER,
+                    unit_of_measurement="%",
+                ),
+            ),
             CONF_LIGHTS: EntitySelector(
                 EntitySelectorConfig(
                     domain="light",
@@ -202,7 +220,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         advanced_schema: dict[vol.Marker, Any] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
-            if name == CONF_LIGHTS or name in optional_times:
+            if name == CONF_LIGHTS or name in optional_fields:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}

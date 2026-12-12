@@ -26,6 +26,8 @@
         "title": "Adaptive Lighting options",
         "description": "For color only, turn off Adapt Brightness on this profile's device. For brightness only, turn off Adapt Color. The limits below only set the range when adaptation is on. Configure an Adaptive Lighting component. Option names align with the YAML settings. If you've defined this entry in YAML, no options will appear here. For interactive graphs that demonstrate parameter effects, visit [this web app]({webapp_url}). For further details, see the [official documentation]({docs_url}).",
         "data": {
+          "weather_entity": "Weather source",
+          "daylight_reduction": "Maximum daylight reduction",
           "lights": "lights: List of light entity_ids to be controlled (may be empty). 🌟",
           "interval": "interval",
           "transition": "transition",
@@ -37,6 +39,8 @@
           "sleep_color_temp": "sleep_color_temp"
         },
         "data_description": {
+          "weather_entity": "Current weather entity used to estimate daylight. Clear to disable compensation.",
+          "daylight_reduction": "Maximum daytime brightness reduction in strong, clear daylight (0-100%). Only applies when a weather entity is selected.",
           "interval": "Frequency to adapt the lights, in seconds. 🔄",
           "transition": "Duration of transition when lights change, in seconds. 🕑",
           "sleep_brightness": "Brightness percentage of lights in sleep mode. 😴",
@@ -182,6 +186,14 @@
         "use_defaults": {
           "description": "Sets the default values not specified in this service call. Options: \"current\" (default, retains current values), \"factory\" (resets to documented defaults), or \"configuration\" (reverts to switch config defaults). ⚙️",
           "name": "use_defaults"
+        },
+        "weather_entity": {
+          "description": "Current weather entity used to estimate daylight. Clear to disable compensation.",
+          "name": "weather_entity"
+        },
+        "daylight_reduction": {
+          "description": "Maximum daytime brightness reduction in strong, clear daylight (0-100%). Only applies when a weather entity is selected.",
+          "name": "daylight_reduction"
         },
         "zwave_multicast": {
           "description": "Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",

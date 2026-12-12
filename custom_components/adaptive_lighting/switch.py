@@ -132,6 +132,7 @@ from .const import (
     CONF_COLOR_TEMP_MODE,
     CONF_COLOR_TEMP_MODE_TIME_DARK,
     CONF_COLOR_TEMP_MODE_TIME_LIGHT,
+    CONF_DAYLIGHT_REDUCTION,
     CONF_DETECT_COLOR_MODE_CHANGES,
     CONF_DETECT_NON_HA_CHANGES,
     CONF_EXPAND_LIGHT_GROUPS,
@@ -173,6 +174,7 @@ from .const import (
     CONF_TURN_ON_LIGHTS,
     CONF_USE_DEFAULTS,
     CONF_USE_XY_FOR_COLOR_TEMP,
+    CONF_WEATHER_ENTITY,
     CONF_ZWAVE_MULTICAST,
     DEFAULT_DETECT_COLOR_MODE_CHANGES,
     DEFAULT_INTENSITY,
@@ -192,6 +194,7 @@ from .const import (
     replace_none_str,
     validate_interval,
 )
+from .daylight import WeatherDaylight, sky_transmission
 from .hass_utils import (
     async_check_target_permissions,
     setup_service_call_interceptor,
@@ -1055,6 +1058,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         # Keep the live value when change_switch_settings rebuilds SunLightSettings.
         self._intensity: float = DEFAULT_INTENSITY
+        self._weather_entity: str | None = None
+        self._weather = WeatherDaylight()
+        self._weather_attached = False
+        self._remove_weather_listener: CALLBACK_TYPE | None = None
 
         # backup data for use in change_switch_settings "configuration" CONF_USE_DEFAULTS
         self._config_backup = deepcopy(data)
@@ -1161,6 +1168,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._expand_light_groups_flag = data[CONF_EXPAND_LIGHT_GROUPS]
         observer = get_astral_observer(self.hass)
 
+        if self._weather_entity != data[CONF_WEATHER_ENTITY]:
+            self._weather_entity = data[CONF_WEATHER_ENTITY]
+            self._bind_weather()
+
         self._sun_light_settings = SunLightSettings(
             name=self._name,
             astral_observer=observer,
@@ -1188,6 +1199,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             color_temp_mode_time_dark=data[CONF_COLOR_TEMP_MODE_TIME_DARK],
             color_temp_mode_time_light=data[CONF_COLOR_TEMP_MODE_TIME_LIGHT],
             timezone=zoneinfo.ZoneInfo(self.hass.config.time_zone),
+            daylight_factor=self._daylight_factor if self._weather_entity else None,
+            daylight_reduction=data[CONF_DAYLIGHT_REDUCTION],
             intensity=self._intensity,
             intensity_floor=data[CONF_INTENSITY_FLOOR],
         )
@@ -1238,9 +1251,44 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             entry_type=DeviceEntryType.SERVICE,
         )
 
+    def _daylight_factor(self) -> float:
+        return self._weather.value(dt_util.utcnow())
+
+    def _bind_weather(self) -> None:
+        if self._remove_weather_listener is not None:
+            self._remove_weather_listener()
+            self._remove_weather_listener = None
+        self._weather = WeatherDaylight()
+        if not self._weather_attached or not self._weather_entity:
+            return
+
+        weather = self._weather
+
+        def update(state: State | None, when: datetime.datetime) -> None:
+            transmission = (
+                sky_transmission(state.state, state.attributes.get("cloud_coverage"))
+                if state is not None
+                else None
+            )
+            weather.update(transmission, when)
+
+        @callback
+        def weather_changed(event: Event[EventStateChangedData]) -> None:
+            # Record weather only. Normal AL updates own all light commands.
+            update(event.data.get("new_state"), event.time_fired)
+
+        update(self.hass.states.get(self._weather_entity), dt_util.utcnow())
+        self._remove_weather_listener = async_track_state_change_event(
+            self.hass,
+            self._weather_entity,
+            weather_changed,
+        )
+
     async def async_added_to_hass(self) -> None:
         """Call when entity about to be added to hass."""
         self._removed = False
+        self._weather_attached = True
+        self._bind_weather()
         self._expand_light_groups()
         entry_id = self._config_entry.entry_id
         if (
@@ -1282,6 +1330,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
     async def async_will_remove_from_hass(self) -> None:
         """Remove the listeners upon removing the component."""
         self._removed = True
+        self._weather_attached = False
+        self._bind_weather()
         self._remove_listeners()
 
     def _resolve_lights(self, lights: list[str] | None = None) -> list[str]:

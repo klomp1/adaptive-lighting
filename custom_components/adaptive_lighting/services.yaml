@@ -80,6 +80,22 @@ change_switch_settings:
           - current
           - configuration
           - factory
+    weather_entity:
+      description: Current weather entity used to estimate daylight. Clear to disable compensation.
+      required: false
+      selector:
+        entity:
+          domain: weather
+    daylight_reduction:
+      description: Maximum daytime brightness reduction in strong, clear daylight (0-100%). Only applies when a weather entity is selected.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false

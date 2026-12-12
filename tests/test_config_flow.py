@@ -22,6 +22,7 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     CONF_SUNRISE_TIME,
     CONF_SUNSET_TIME,
+    CONF_WEATHER_ENTITY,
     DEFAULT_INTERVAL,
     DEFAULT_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     DEFAULT_NAME,
@@ -41,10 +42,11 @@ except ImportError:
     from tests.common import MockConfigEntry
 
 DEFAULT_DATA = {key: default for key, default, _ in VALIDATION_TUPLES}
-OPTIONAL_TIMES = {key for key, default in DEFAULT_DATA.items() if default == NONE_STR}
+OPTIONAL_FIELDS = {key for key, default in DEFAULT_DATA.items() if default == NONE_STR}
 
 # Split DEFAULT_DATA into basic and advanced for section-based input
 BASIC_DATA = {key: value for key, value in DEFAULT_DATA.items() if key in BASIC_OPTIONS}
+BASIC_DATA.pop(CONF_WEATHER_ENTITY)  # The entity picker omits an empty selection.
 ADVANCED_DATA = {
     key: value for key, value in DEFAULT_DATA.items() if key not in BASIC_OPTIONS
 }
@@ -200,10 +202,12 @@ async def test_options_schema_has_each_setting_once(hass):
         for field in [*serialized_schema, *serialized_advanced["schema"]]
     }
     for name in DEFAULT_DATA:
-        is_optional = name in OPTIONAL_TIMES | {CONF_LIGHTS}
+        is_optional = name in OPTIONAL_FIELDS | {CONF_LIGHTS}
         assert fields[name]["required"] is not is_optional
         assert ("default" in fields[name]) is not is_optional
-    assert len(OPTIONAL_TIMES) == 6
+    assert CONF_WEATHER_ENTITY in OPTIONAL_FIELDS
+    assert fields[CONF_WEATHER_ENTITY]["selector"]["entity"]["domain"] == ["weather"]
+    assert fields["daylight_reduction"]["selector"]["number"]["mode"] == "slider"
     assert fields["min_brightness"]["default"] == 12
     assert fields["min_brightness"]["valueMin"] == 1
     assert fields["min_brightness"]["valueMax"] == 100
@@ -294,6 +298,7 @@ async def test_options_clear_lights_and_times_on_retry(hass, legacy):
     """Omitted and empty optional values override saved values, even in entry.data."""
     saved = {
         CONF_LIGHTS: ["light.saved"],
+        CONF_WEATHER_ENTITY: "weather.saved",
         CONF_SUNRISE_TIME: "06:30",
         CONF_SUNSET_TIME: "17:30",
     }
@@ -339,7 +344,7 @@ async def test_options_clear_lights_and_times_on_retry(hass, legacy):
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_LIGHTS] == []
-    assert all(entry.options[key] == NONE_STR for key in OPTIONAL_TIMES)
+    assert all(entry.options[key] == NONE_STR for key in OPTIONAL_FIELDS)
     assert entry.options[CONF_DETECT_COLOR_MODE_CHANGES] is False
     assert entry.options[CONF_COLOR_TEMP_MODE_TIME_DARK] == 0
     assert not suggestions(await hass.config_entries.options.async_init(entry.entry_id))

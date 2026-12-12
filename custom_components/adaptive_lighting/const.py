@@ -338,6 +338,16 @@ DOCS[CONF_SKIP_REDUNDANT_COMMANDS] = (
     "Disable if physical light states get out of sync with HA's recorded state."
 )
 
+CONF_WEATHER_ENTITY = "weather_entity"
+DOCS[CONF_WEATHER_ENTITY] = (
+    "Current weather entity used to estimate daylight. Clear to disable compensation."
+)
+CONF_DAYLIGHT_REDUCTION = "daylight_reduction"
+DOCS[CONF_DAYLIGHT_REDUCTION] = (
+    "Maximum daytime brightness reduction in strong, clear daylight (0-100%). "
+    "Only applies when a weather entity is selected."
+)
+
 CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST = "zwave_multicast", False
 DOCS[CONF_ZWAVE_MULTICAST] = (
     "Experimental: group compatible non-secure Z-Wave dimmers during periodic "
@@ -421,6 +431,8 @@ DOCS_APPLY = {
 
 # Basic options shown at top level in options flow (not in collapsed section)
 BASIC_OPTIONS: set[str] = {
+    CONF_WEATHER_ENTITY,
+    CONF_DAYLIGHT_REDUCTION,
     CONF_LIGHTS,
     CONF_MIN_BRIGHTNESS,
     CONF_MAX_BRIGHTNESS,
@@ -438,7 +450,12 @@ def int_between(min_int: int, max_int: int) -> vol.All:
     return vol.All(vol.Coerce(int), vol.Range(min=min_int, max=max_int))
 
 
+VALID_WEATHER_ENTITY = vol.Any(NONE_STR, cv.entity_domain("weather"))
+
+
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
+    (CONF_WEATHER_ENTITY, NONE_STR, VALID_WEATHER_ENTITY),
+    (CONF_DAYLIGHT_REDUCTION, 30, int_between(0, 100)),
     (CONF_LIGHTS, DEFAULT_LIGHTS, cv.entity_ids),  # type: ignore[arg-type]
     (
         CONF_INTERVAL,
@@ -589,6 +606,7 @@ def validate_interval(value: Any, *, fallback_to_default: bool = False) -> timed
 # conf_option: (validator, coerce) tuples
 # these validators cannot be serialized but can be serialized when coerced by coerce.
 EXTRA_VALIDATION: dict[str, tuple[Any, Any]] = {
+    CONF_WEATHER_ENTITY: (VALID_WEATHER_ENTITY, str),
     CONF_INTERVAL: (validate_interval, timedelta_as_int),
     CONF_SUNRISE_OFFSET: (cv.time_period, timedelta_as_int),
     CONF_SUNRISE_TIME: (cv.time, str),

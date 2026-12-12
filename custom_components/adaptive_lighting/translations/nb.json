@@ -20,6 +20,8 @@
         "title": "Adaptiv Belysning Innstillinger",
         "description": "Alle innstillinger for en adaptiv belysning konfigurasjon. Innstillingene er identiske med innstillingene for YAML konfigurasjon. Ingen innstillinger vises dersom du har definert adaptive_lighting i din YAML konfigurasjon. For interaktive grafer som viser effekten av parametrene, besøk [denne nettappen]({webapp_url}). For flere detaljer, se [den offisielle dokumentasjonen]({docs_url}).",
         "data": {
+          "weather_entity": "Værkilde",
+          "daylight_reduction": "Maksimal dagslysreduksjon",
           "lights": "Lys / Lyskilder",
           "interval": "'interval': tiden mellom oppdateringer (i sekunder)",
           "transition": "'transition': varigheten (i sekunder) på overgangen når lysene oppdateres ",
@@ -31,6 +33,8 @@
           "sleep_color_temp": "'sleep_color_temp': fargetemperaturen på lysene (i kelvin) når 'sleep_mode' (søvnmodus) er aktiv"
         },
         "data_description": {
+          "weather_entity": "Velg værentitet for denne profilen. Et tomt felt slår av dagslyskompensasjonen.",
+          "daylight_reduction": "Hvor mye lysstyrken kan reduseres ved høy sol og klar himmel. 0 % slår av reduksjonen.",
           "interval": "Frekvens til å tilpasse lys, i sekunder.",
           "transition": "Varighet på overgang når lysene  endres, i sekunder.",
           "sleep_brightness": "Lysstyrkeprosent på lysene i sove modus.",

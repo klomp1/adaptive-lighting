@@ -54,6 +54,8 @@ for k, _, typ in const.VALIDATION_TUPLES:
         data_description[k] = desc
     else:
         data[k] = f"{k}: {desc}"
+data[const.CONF_WEATHER_ENTITY] = "Weather source"
+data[const.CONF_DAYLIGHT_REDUCTION] = "Maximum daylight reduction"
 basic_data, advanced_data = _partition_options(data)
 basic_descriptions, advanced_descriptions = _partition_options(data_description)
 options_step = strings["options"]["step"]["init"]
