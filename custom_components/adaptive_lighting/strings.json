@@ -780,6 +780,16 @@
           "name": "Brightness tolerance for redundant commands"
         }
       }
+    },
+    "explain": {
+      "name": "Explain current lighting",
+      "description": "Show the profile's current output and daytime targets for brightness and color temperature, including each signal's contribution and the limits applied. Leaves the lights and profile unchanged.",
+      "fields": {
+        "entity_id": {
+          "name": "Adaptive Lighting profile",
+          "description": "Select the main Adaptive Lighting switch for the profile you want to inspect."
+        }
+      }
     }
   },
   "entity": {

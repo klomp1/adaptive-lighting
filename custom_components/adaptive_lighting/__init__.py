@@ -22,6 +22,7 @@ from .const import (
     apply_service_schema,
     change_switch_settings_schema,
 )
+from .explain import async_register_explain
 from .switch import (
     AdaptiveLightingManager,
     handle_apply_service,
@@ -47,6 +48,7 @@ def _entry_result(*, ok: bool) -> bool | None:
 
 async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
     """Import integration from config."""
+    async_register_explain(hass)
     hass.services.async_register(
         domain=DOMAIN,
         service=SERVICE_APPLY,

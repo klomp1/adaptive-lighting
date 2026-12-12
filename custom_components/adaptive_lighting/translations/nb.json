@@ -781,6 +781,16 @@
       },
       "description": "Velg hvilke lys som skal styres manuelt.",
       "name": "Endre manuell styring"
+    },
+    "explain": {
+      "name": "Forklar gjeldende lysinnstillinger",
+      "description": "Vis profilens gjeldende lysverdier og mål for lysstyrke og fargetemperatur på dagtid. Se hvor mye hvert signal bidrar og hvilke grenser som gjelder. Lys og profil forblir uendret.",
+      "fields": {
+        "entity_id": {
+          "name": "Profil for adaptiv belysning",
+          "description": "Velg hovedbryteren for profilen du vil undersøke."
+        }
+      }
     }
   },
   "selector": {

@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import homeassistant.util.dt as dt_util
 import ulid_transform
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_BRIGHTNESS_PCT,
@@ -78,7 +79,7 @@ from homeassistant.core import (
     State,
     callback,
 )
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError, Unauthorized, UnknownUser
 from homeassistant.helpers import entity_platform, entity_registry, service, sun
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_component import async_update_entity
@@ -387,6 +388,44 @@ def _loaded_switches(hass: HomeAssistant) -> Iterable[AdaptiveSwitch]:
             and not switch._removed
         ):
             yield switch
+
+
+async def async_check_read(
+    hass: HomeAssistant,
+    call: ServiceCall,
+    entity_id: str,
+) -> None:
+    """Respect entity access when returning data through read-only actions."""
+    if not call.context.user_id:
+        return
+    user = await hass.auth.async_get_user(call.context.user_id)
+    if user is None:
+        raise UnknownUser(context=call.context)
+    if not user.is_admin and not user.permissions.check_entity(entity_id, POLICY_READ):
+        raise Unauthorized(
+            context=call.context,
+            entity_id=entity_id,
+            permission=POLICY_READ,
+        )
+
+
+async def async_profile_for_read(
+    hass: HomeAssistant,
+    call: ServiceCall,
+    entity_id: str,
+) -> AdaptiveSwitch:
+    """Resolve one loaded main profile without changing its light membership."""
+    await async_check_read(hass, call, entity_id)
+    for switch in _loaded_switches(hass):
+        if switch.entity_id == entity_id:
+            return switch
+    msg = "Choose a loaded Adaptive Lighting main switch"
+    raise ServiceValidationError(msg)
+
+
+def ambient_target(adjustment: float, base: int, minimum: int, maximum: int) -> int:
+    """Round once and keep the day endpoint of fixed or inverted profiles."""
+    return int(clamp(round(base + adjustment), min(minimum, maximum), maximum))
 
 
 def _switches_with_lights(
@@ -1540,9 +1579,17 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         )
         self._light_factor = round(factor, 4) if factor is not None else None
 
-    def _ambient_adjustment(self, weights: AmbientWeights, span: int) -> float:
+    def _ambient_adjustment(
+        self,
+        weights: AmbientWeights,
+        span: int,
+        *,
+        details: dict[str, float] | None = None,
+    ) -> float:
         """Apply one channel's weights to current observations."""
         if not span or weights == _NEUTRAL_WEIGHTS:
+            if details is not None:
+                details.clear()
             return 0.0
         elevation, azimuth, rising, weather = self._ambient_inputs()
         now = dt_util.now()
@@ -1557,6 +1604,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             span=span,
             curve=self._current_settings[CONF_DAYLIGHT_WEATHER_CURVE],
             light_factor=self._light_factor,
+            details=details,
             uv_index=(
                 weather.attributes.get("uv_index") if weather is not None else None
             ),
@@ -1572,11 +1620,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             self._ambient_weights.brightness,
             data[CONF_AMBIENT_RANGE],
         )
-        target = round(base + adjustment)
         if not data[CONF_DAYLIGHT_APPLY_TO_PROFILE]:
-            return int(clamp(target, 1, 100))
-        # An inverted or fixed profile retains its configured day endpoint.
-        return int(clamp(target, min(data[CONF_MIN_BRIGHTNESS], maximum), maximum))
+            return ambient_target(adjustment, base, 1, 100)
+        return ambient_target(adjustment, base, data[CONF_MIN_BRIGHTNESS], maximum)
 
     def _ambient_color_temp(self) -> int:
         """Compute the daytime white point before AL ramps, sleep and intensity."""
@@ -1588,10 +1634,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             self._ambient_weights.color_temp,
             data[CONF_AMBIENT_COLOR_RANGE],
         )
-        target = round(base + adjustment)
         if not data[CONF_DAYLIGHT_APPLY_TO_PROFILE]:
-            return int(clamp(target, 1000, 10000))
-        return int(clamp(target, min(data[CONF_MIN_COLOR_TEMP], maximum), maximum))
+            return ambient_target(adjustment, base, 1000, 10000)
+        return ambient_target(adjustment, base, data[CONF_MIN_COLOR_TEMP], maximum)
 
     def _window_factor(self) -> float:
         data = self._current_settings

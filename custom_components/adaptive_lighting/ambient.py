@@ -73,15 +73,56 @@ class AmbientProfile:
         )
 
 
-def _time_weight(hour: float, weights: AmbientWeights) -> float:
+def _time_weight(
+    hour: float,
+    weights: AmbientWeights,
+    details: dict[str, float] | None,
+) -> float:
     """Interpolate local clock weights, returning to zero at both midnights."""
+    morning = midday = evening = 0.0
     if hour < 8:
-        return weights.morning * hour / 8
-    if hour < 13:
-        return (weights.morning * (13 - hour) + weights.midday * (hour - 8)) / 5
-    if hour < 18:
-        return (weights.midday * (18 - hour) + weights.evening * (hour - 13)) / 5
-    return weights.evening * (24 - hour) / 6
+        morning = weights.morning * hour
+        hours = 8
+    elif hour < 13:
+        morning = weights.morning * (13 - hour)
+        midday = weights.midday * (hour - 8)
+        hours = 5
+    elif hour < 18:
+        midday = weights.midday * (18 - hour)
+        evening = weights.evening * (hour - 13)
+        hours = 5
+    else:
+        evening = weights.evening * (24 - hour)
+        hours = 6
+    if details is not None:
+        details.update(
+            morning=morning / hours,
+            midday=midday / hours,
+            evening=evening / hours,
+        )
+    # Keep the single division after interpolation for consistent endpoint rounding.
+    return (morning + midday + evening) / hours
+
+
+def _window_weight(
+    azimuth: float,
+    direct: float,
+    weights: AmbientWeights,
+    details: dict[str, float] | None,
+) -> float:
+    """Apply direct sunlight to each facade without changing summation order."""
+    north = weights.north * window_exposure(azimuth, 0)
+    east = weights.east * window_exposure(azimuth, 90)
+    south = weights.south * window_exposure(azimuth, 180)
+    west = weights.west * window_exposure(azimuth, 270)
+    if details is not None:
+        details.update(
+            north=direct * north,
+            east=direct * east,
+            south=direct * south,
+            west=direct * west,
+        )
+    return direct * (north + east + south + west)
 
 
 def ambient_adjustment(
@@ -97,8 +138,12 @@ def ambient_adjustment(
     curve: str,
     light_factor: float | None = None,
     uv_index: object = None,
+    details: dict[str, float] | None = None,
 ) -> float:
     """Return an adjustment in the span's units (percentage points or kelvin).
+
+    When supplied, replace ``details`` with the nonzero contributions in those
+    units before clipping their combined effect to the span.
 
     For missing or invalid cloud readings, use 50% for partly cloudy, 100% for
     cloudy or windy-variant, and 0% otherwise. A sun or window adjustment also
@@ -106,35 +151,56 @@ def ambient_adjustment(
     """
     condition = condition.lower()
     opacity = cloud_opacity(cloud_percentage(condition, cloud), curve)
-    adjustment = _time_weight(hour, weights) + opacity * weights.cloud
-    if condition == "fog":
-        adjustment += weights.fog
-    elif condition in PRECIPITATION:
-        adjustment += weights.precipitation
 
-    if light_factor is not None:
-        adjustment += light_factor * weights.lux
+    if details is not None:
+        details.clear()
+    clock = _time_weight(hour, weights, details)
+    clouds = opacity * weights.cloud
+    fog = weights.fog if condition == "fog" else 0.0
+    precipitation = weights.precipitation if condition in PRECIPITATION else 0.0
+    lux = light_factor * weights.lux if light_factor is not None else 0.0
     uv = finite_number(uv_index)
-    if uv is not None and uv > 0:
-        adjustment += min(1.0, uv / 8) * weights.uv
-    if elevation is None:
-        return span * max(-1.0, min(1.0, adjustment))
+    ultraviolet = min(1.0, uv / 8) * weights.uv if uv is not None and uv > 0 else 0.0
+    adjustment = clock + clouds + fog + precipitation + lux + ultraviolet
 
-    adjustment += math.sin(math.radians(max(0.0, elevation))) * weights.elevation
-    if rising is True or rising is False:
+    height = sunrise = sunset = sun = twilight = 0.0
+    if elevation is not None:
+        height = math.sin(math.radians(max(0.0, elevation))) * weights.elevation
         horizon = max(0.0, 1.0 - abs(elevation) / (6 if elevation < 0 else 15))
-        adjustment += horizon * (weights.sunrise if rising else weights.sunset)
-    if elevation > 0 and condition in ("sunny", "partlycloudy"):
-        direct = min(1.0, elevation / 15) * (1.0 - opacity)
-        adjustment += direct * weights.sun
-        if azimuth is not None:
-            adjustment += direct * (
-                weights.north * window_exposure(azimuth, 0)
-                + weights.east * window_exposure(azimuth, 90)
-                + weights.south * window_exposure(azimuth, 180)
-                + weights.west * window_exposure(azimuth, 270)
-            )
-    elif elevation < 0 and rising is False:
-        adjustment += min(1.0, -elevation / 6) * weights.twilight
+        if rising is True:
+            sunrise = horizon * weights.sunrise
+        elif rising is False:
+            sunset = horizon * weights.sunset
+        adjustment += height
+        adjustment += sunrise + sunset
+        if elevation > 0 and condition in ("sunny", "partlycloudy"):
+            direct = min(1.0, elevation / 15) * (1.0 - opacity)
+            sun = direct * weights.sun
+            adjustment += sun
+            if azimuth is not None:
+                adjustment += _window_weight(azimuth, direct, weights, details)
+        elif elevation < 0 and rising is False:
+            twilight = min(1.0, -elevation / 6) * weights.twilight
+            adjustment += twilight
+
+    if details is not None:
+        details.update(
+            cloud=clouds,
+            fog=fog,
+            precipitation=precipitation,
+            lux=lux,
+            uv=ultraviolet,
+            elevation=height,
+            sunrise=sunrise,
+            sunset=sunset,
+            sun=sun,
+            twilight=twilight,
+        )
+        for name, fraction in tuple(details.items()):
+            contribution = span * fraction
+            if contribution:
+                details[name] = contribution
+            else:
+                del details[name]
 
     return span * max(-1.0, min(1.0, adjustment))

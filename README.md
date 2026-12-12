@@ -16,7 +16,7 @@
 
 **Ambient Light Control (ALC)**
 
-Test version `1.35.1-mc.4.alc.5` combines the tagged
+Test version `1.35.1-mc.4.alc.6` combines the tagged
 [mc.4 brightness and multicast controls](MULTICAST.md) with optional
 per-profile daylight compensation. ALC estimates the light available in a room
 from the sun, window directions and current weather, then adjusts the lighting
@@ -30,6 +30,18 @@ the target to skip sending it (default 2, range 0–10). Separately,
 `manual_brightness_threshold` controls when an externally observed brightness
 change triggers manual control (default 25, range 0–50). Both thresholds use
 Home Assistant's 0–255 brightness scale.
+
+**Explain a target**
+
+Use `adaptive_lighting.explain` with the main switch as `entity_id`.
+The action returns the current AL target at zero look-ahead and the state of
+the adaptation switches. Ambient and Virtual include a breakdown for each
+daytime target. Contributions use percentage points or kelvin. Their sum
+is limited by the channel range, added to the base, rounded, then limited to
+the profile or preview bounds. Preview can show a different target than the
+one used by AL. The current target includes ramps, sleep and intensity.
+It describes a calculation, not a measurement of the bulbs. The action
+sends no light commands and does not advance the daylight filter.
 
 **Start with a preset**
 

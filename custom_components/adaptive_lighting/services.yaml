@@ -904,3 +904,14 @@ change_switch_settings:
           max: 10
           step: 1
           mode: slider
+explain:
+  description: Show the profile's current output and daytime targets for brightness and color temperature, including each signal's contribution and the limits applied. Leaves the lights and profile unchanged.
+  fields:
+    entity_id:
+      description: Select the main Adaptive Lighting switch for the profile you want to inspect.
+      required: true
+      selector:
+        entity:
+          integration: adaptive_lighting
+          domain: switch
+          multiple: false
