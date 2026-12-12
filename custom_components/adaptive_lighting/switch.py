@@ -1205,6 +1205,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._weather_entity: str | None = None
         self._weather = WeatherDaylight()
         self._ambient_weights: AmbientProfile | None = None
+        self._ambient_cache: dict[
+            LightControlAttributes,
+            tuple[tuple[object, ...], float],
+        ] = {}
         self._virtual: VirtualDaylight | None = None
         self._estimated_lux: int | None = None
         self._light_factor: float | None = None
@@ -1591,24 +1595,46 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             if details is not None:
                 details.clear()
             return 0.0
+        # Check source availability on every read, even between state changes.
         elevation, azimuth, rising, weather = self._ambient_inputs()
-        now = dt_util.now()
-        return ambient_adjustment(
+        attributes = weather.attributes if weather is not None else {}
+        hour = 0.0
+        if weights.morning or weights.midday or weights.evening:
+            now = dt_util.now()
+            hour = now.hour + now.minute / 60 + now.second / 3600
+        observations = (
             elevation,
             azimuth,
             rising,
             weather.state if weather is not None else "",
-            weather.attributes.get("cloud_coverage") if weather is not None else None,
-            now.hour + now.minute / 60 + now.second / 3600,
+            finite_number(attributes.get("cloud_coverage")),
+            hour,
+        )
+        uv_index = finite_number(attributes.get("uv_index"))
+        curve = self._current_settings[CONF_DAYLIGHT_WEATHER_CURVE]
+        if details is None:
+            channel = (
+                LightControlAttributes.COLOR
+                if self._ambient_weights and weights is self._ambient_weights.color_temp
+                else LightControlAttributes.BRIGHTNESS
+            )
+            key = (weights, span, curve, observations, self._light_factor, uv_index)
+            cached = self._ambient_cache.get(channel)
+            if cached is not None and cached[0] == key:
+                return cached[1]
+
+        adjustment = ambient_adjustment(
+            *observations,
             weights=weights,
             span=span,
-            curve=self._current_settings[CONF_DAYLIGHT_WEATHER_CURVE],
+            curve=curve,
             light_factor=self._light_factor,
             details=details,
-            uv_index=(
-                weather.attributes.get("uv_index") if weather is not None else None
-            ),
+            uv_index=uv_index,
         )
+        if details is None:
+            self._ambient_cache[channel] = key, adjustment
+        return adjustment
 
     def _ambient_brightness(self) -> int:
         """Compute the daytime brightness in percent, even during preview."""

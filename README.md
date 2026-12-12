@@ -16,7 +16,7 @@
 
 **Ambient Light Control (ALC)**
 
-Test version `1.35.1-mc.4.alc.6` combines the tagged
+Test version `1.35.1-mc.4.alc.7` combines the tagged
 [mc.4 brightness and multicast controls](MULTICAST.md) with optional
 per-profile daylight compensation. ALC estimates the light available in a room
 from the sun, window directions and current weather, then adjusts the lighting
@@ -42,6 +42,14 @@ the profile or preview bounds. Preview can show a different target than the
 one used by AL. The current target includes ramps, sleep and intensity.
 It describes a calculation, not a measurement of the bulbs. The action
 sends no light commands and does not advance the daylight filter.
+
+**Repeated evaluations**
+
+ALC reuses each channel's last adjustment only while its inputs match.
+The calculation still checks current solar and weather observations on
+each read. Profiles that use clock weights also check local time down to
+the second. Independent profiles do not share a cache. The Explain action
+always calculates the contributions afresh.
 
 **Start with a preset**
 
