@@ -42,7 +42,7 @@
         "data_description": {
           "weather_entity": "Choose a weather entity for current conditions. Clearing it disables Simple and Windows compensation. Ambient can still use dusk and time of day.",
           "daylight_reduction": "Maximum daytime brightness reduction in strong, clear daylight (0-100%). Used by the simple model when a weather entity is selected.",
-          "daylight_mode": "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to brighten or dim with sun, weather and time of day.",
+          "daylight_mode": "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to adjust brightness and color temperature independently with sun, weather and time of day.",
           "interval": "Frequency to adapt the lights, in seconds. 🔄",
           "transition": "Duration of transition when lights change, in seconds. 🕑",
           "sleep_brightness": "Brightness percentage of lights in sleep mode. 😴",
@@ -71,19 +71,33 @@
               "daylight_fallback_factor": "Fallback daylight factor",
               "daylight_apply_to_profile": "Apply compensation to profile",
               "ambient_base_brightness": "Ambient · Base brightness",
-              "ambient_range": "Ambient · Maximum change (percentage points)",
-              "ambient_sun_weight": "Ambient · Sunlight",
-              "ambient_cloud_weight": "Ambient · Cloud cover",
-              "ambient_fog_weight": "Ambient · Fog",
-              "ambient_precipitation_weight": "Ambient · Precipitation",
-              "ambient_north_weight": "Ambient · North-facing windows",
-              "ambient_east_weight": "Ambient · East-facing windows",
-              "ambient_south_weight": "Ambient · South-facing windows",
-              "ambient_west_weight": "Ambient · West-facing windows",
-              "ambient_twilight_weight": "Ambient · Evening twilight",
-              "ambient_morning_weight": "Ambient · Morning",
-              "ambient_midday_weight": "Ambient · Midday",
-              "ambient_evening_weight": "Ambient · Evening",
+              "ambient_range": "Ambient · Maximum brightness change (percentage points)",
+              "ambient_sun_weight": "Ambient · Brightness · Sunlight",
+              "ambient_cloud_weight": "Ambient · Brightness · Cloud cover",
+              "ambient_fog_weight": "Ambient · Brightness · Fog",
+              "ambient_precipitation_weight": "Ambient · Brightness · Precipitation",
+              "ambient_north_weight": "Ambient · Brightness · North-facing windows",
+              "ambient_east_weight": "Ambient · Brightness · East-facing windows",
+              "ambient_south_weight": "Ambient · Brightness · South-facing windows",
+              "ambient_west_weight": "Ambient · Brightness · West-facing windows",
+              "ambient_twilight_weight": "Ambient · Brightness · Evening twilight",
+              "ambient_morning_weight": "Ambient · Brightness · Morning",
+              "ambient_midday_weight": "Ambient · Brightness · Midday",
+              "ambient_evening_weight": "Ambient · Brightness · Evening",
+              "ambient_base_color_temp": "Ambient · Base color temperature",
+              "ambient_color_range": "Ambient · Maximum color temperature change",
+              "ambient_color_sun_weight": "Ambient · Color temperature · Sunlight",
+              "ambient_color_cloud_weight": "Ambient · Color temperature · Cloud cover",
+              "ambient_color_fog_weight": "Ambient · Color temperature · Fog",
+              "ambient_color_precipitation_weight": "Ambient · Color temperature · Precipitation",
+              "ambient_color_north_weight": "Ambient · Color temperature · North-facing windows",
+              "ambient_color_east_weight": "Ambient · Color temperature · East-facing windows",
+              "ambient_color_south_weight": "Ambient · Color temperature · South-facing windows",
+              "ambient_color_west_weight": "Ambient · Color temperature · West-facing windows",
+              "ambient_color_twilight_weight": "Ambient · Color temperature · Evening twilight",
+              "ambient_color_morning_weight": "Ambient · Color temperature · Morning",
+              "ambient_color_midday_weight": "Ambient · Color temperature · Midday",
+              "ambient_color_evening_weight": "Ambient · Color temperature · Evening",
               "initial_transition": "initial_transition",
               "prefer_rgb_color": "prefer_rgb_color: Whether to prefer RGB color adjustment over light color temperature when possible. 🌈",
               "use_xy_for_color_temp": "use_xy_for_color_temp: Send CIE `xy_color` on the Planckian locus instead of `rgb_color` for color temperature adaptation on lights that support `xy` but not `color_temp`. Ignored when `prefer_rgb_color` is enabled or when using the RGB sleep color.",
@@ -144,7 +158,7 @@
               "daylight_min_factor": "Windows model. Lowest allowed daylight factor (0-1).",
               "daylight_max_factor": "Windows model. Highest allowed daylight factor (0-1).",
               "daylight_fallback_factor": "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
-              "daylight_apply_to_profile": "Windows and Ambient models. Apply compensation to this profile's daytime brightness. Turn off to preview the result in the switch attributes.",
+              "daylight_apply_to_profile": "Apply daytime brightness compensation in Windows and Ambient modes. Ambient also adjusts color temperature. Turn off to preview the results in the switch attributes. In Ambient mode, look for `ambient_brightness_pct` and `ambient_color_temp_kelvin`.",
               "ambient_base_brightness": "Ambient model. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.",
               "ambient_range": "Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
               "ambient_sun_weight": "Ambient model. Adjust brightness for sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover. Positive values brighten, negative values dim and zero ignores this input.",
@@ -159,6 +173,20 @@
               "ambient_morning_weight": "Ambient model. Adjust brightness for the morning, peaking at 8 AM local time. Positive values brighten, negative values dim and zero ignores this input.",
               "ambient_midday_weight": "Ambient model. Adjust brightness for midday, peaking at 1 PM local time. Positive values brighten, negative values dim and zero ignores this input.",
               "ambient_evening_weight": "Ambient model. Adjust brightness for the evening, peaking at 6 PM local time. Positive values brighten, negative values dim and zero ignores this input.",
+              "ambient_base_color_temp": "Ambient model. Set the neutral daytime color temperature in kelvin. Clear to use the profile maximum. Choose a lower value to leave room for cooler light. The profile limits still apply.",
+              "ambient_color_range": "Ambient model. Set the maximum color temperature change in either direction in kelvin. The color weights add together before this limit applies.",
+              "ambient_color_sun_weight": "Ambient model. Adjust color temperature for sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_cloud_weight": "Ambient model. Adjust color temperature for cloud cover using the selected weather curve. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_fog_weight": "Ambient model. Adjust color temperature for fog. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_precipitation_weight": "Ambient model. Adjust color temperature for rain, snow or hail. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_north_weight": "Ambient model. Adjust color temperature for sunlight through north-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_east_weight": "Ambient model. Adjust color temperature for sunlight through east-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_south_weight": "Ambient model. Adjust color temperature for sunlight through south-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_west_weight": "Ambient model. Adjust color temperature for sunlight through west-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_twilight_weight": "Ambient model. Adjust color temperature for dusk as the sun descends from 0° to -6°. The effect stays at full strength until solar midnight. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_morning_weight": "Ambient model. Adjust color temperature for the morning, peaking at 8 AM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_midday_weight": "Ambient model. Adjust color temperature for midday, peaking at 1 PM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+              "ambient_color_evening_weight": "Ambient model. Adjust color temperature for the evening, peaking at 6 PM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
               "initial_transition": "Duration of the first transition when lights turn from `off` to `on` in seconds. ⏲️",
               "sleep_rgb_or_color_temp": "Use either `\"rgb_color\"` or `\"color_temp\"` in sleep mode. 🌙",
               "sleep_rgb_color": "RGB color in sleep mode (used when `sleep_rgb_or_color_temp` is \"rgb_color\"). 🌈",
@@ -266,7 +294,7 @@
           "name": "Maximum daylight reduction"
         },
         "daylight_mode": {
-          "description": "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to brighten or dim with sun, weather and time of day.",
+          "description": "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to adjust brightness and color temperature independently with sun, weather and time of day.",
           "name": "Daylight model (ALC)"
         },
         "daylight_facades": {
@@ -334,7 +362,7 @@
           "name": "Fallback daylight factor"
         },
         "daylight_apply_to_profile": {
-          "description": "Windows and Ambient models. Apply compensation to this profile's daytime brightness. Turn off to preview the result in the switch attributes.",
+          "description": "Apply daytime brightness compensation in Windows and Ambient modes. Ambient also adjusts color temperature. Turn off to preview the results in the switch attributes. In Ambient mode, look for `ambient_brightness_pct` and `ambient_color_temp_kelvin`.",
           "name": "Apply compensation to profile"
         },
         "ambient_base_brightness": {
@@ -343,55 +371,111 @@
         },
         "ambient_range": {
           "description": "Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
-          "name": "Ambient · Maximum change (percentage points)"
+          "name": "Ambient · Maximum brightness change (percentage points)"
         },
         "ambient_sun_weight": {
           "description": "Ambient model. Adjust brightness for sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Sunlight"
+          "name": "Ambient · Brightness · Sunlight"
         },
         "ambient_cloud_weight": {
           "description": "Ambient model. Adjust brightness for cloud cover using the selected weather curve. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Cloud cover"
+          "name": "Ambient · Brightness · Cloud cover"
         },
         "ambient_fog_weight": {
           "description": "Ambient model. Adjust brightness for fog. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Fog"
+          "name": "Ambient · Brightness · Fog"
         },
         "ambient_precipitation_weight": {
           "description": "Ambient model. Adjust brightness for rain, snow or hail. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Precipitation"
+          "name": "Ambient · Brightness · Precipitation"
         },
         "ambient_north_weight": {
           "description": "Ambient model. Adjust brightness for sunlight through north-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · North-facing windows"
+          "name": "Ambient · Brightness · North-facing windows"
         },
         "ambient_east_weight": {
           "description": "Ambient model. Adjust brightness for sunlight through east-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · East-facing windows"
+          "name": "Ambient · Brightness · East-facing windows"
         },
         "ambient_south_weight": {
           "description": "Ambient model. Adjust brightness for sunlight through south-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · South-facing windows"
+          "name": "Ambient · Brightness · South-facing windows"
         },
         "ambient_west_weight": {
           "description": "Ambient model. Adjust brightness for sunlight through west-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · West-facing windows"
+          "name": "Ambient · Brightness · West-facing windows"
         },
         "ambient_twilight_weight": {
           "description": "Ambient model. Adjust brightness for dusk as the sun descends from 0° to -6°. The effect stays at full strength until solar midnight. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Evening twilight"
+          "name": "Ambient · Brightness · Evening twilight"
         },
         "ambient_morning_weight": {
           "description": "Ambient model. Adjust brightness for the morning, peaking at 8 AM local time. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Morning"
+          "name": "Ambient · Brightness · Morning"
         },
         "ambient_midday_weight": {
           "description": "Ambient model. Adjust brightness for midday, peaking at 1 PM local time. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Midday"
+          "name": "Ambient · Brightness · Midday"
         },
         "ambient_evening_weight": {
           "description": "Ambient model. Adjust brightness for the evening, peaking at 6 PM local time. Positive values brighten, negative values dim and zero ignores this input.",
-          "name": "Ambient · Evening"
+          "name": "Ambient · Brightness · Evening"
+        },
+        "ambient_base_color_temp": {
+          "description": "Ambient model. Set the neutral daytime color temperature in kelvin. Clear to use the profile maximum. Choose a lower value to leave room for cooler light. The profile limits still apply.",
+          "name": "Ambient · Base color temperature"
+        },
+        "ambient_color_range": {
+          "description": "Ambient model. Set the maximum color temperature change in either direction in kelvin. The color weights add together before this limit applies.",
+          "name": "Ambient · Maximum color temperature change"
+        },
+        "ambient_color_sun_weight": {
+          "description": "Ambient model. Adjust color temperature for sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Sunlight"
+        },
+        "ambient_color_cloud_weight": {
+          "description": "Ambient model. Adjust color temperature for cloud cover using the selected weather curve. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Cloud cover"
+        },
+        "ambient_color_fog_weight": {
+          "description": "Ambient model. Adjust color temperature for fog. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Fog"
+        },
+        "ambient_color_precipitation_weight": {
+          "description": "Ambient model. Adjust color temperature for rain, snow or hail. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Precipitation"
+        },
+        "ambient_color_north_weight": {
+          "description": "Ambient model. Adjust color temperature for sunlight through north-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · North-facing windows"
+        },
+        "ambient_color_east_weight": {
+          "description": "Ambient model. Adjust color temperature for sunlight through east-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · East-facing windows"
+        },
+        "ambient_color_south_weight": {
+          "description": "Ambient model. Adjust color temperature for sunlight through south-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · South-facing windows"
+        },
+        "ambient_color_west_weight": {
+          "description": "Ambient model. Adjust color temperature for sunlight through west-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · West-facing windows"
+        },
+        "ambient_color_twilight_weight": {
+          "description": "Ambient model. Adjust color temperature for dusk as the sun descends from 0° to -6°. The effect stays at full strength until solar midnight. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Evening twilight"
+        },
+        "ambient_color_morning_weight": {
+          "description": "Ambient model. Adjust color temperature for the morning, peaking at 8 AM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Morning"
+        },
+        "ambient_color_midday_weight": {
+          "description": "Ambient model. Adjust color temperature for midday, peaking at 1 PM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Midday"
+        },
+        "ambient_color_evening_weight": {
+          "description": "Ambient model. Adjust color temperature for the evening, peaking at 6 PM local time. Positive values make the light cooler, negative values make it warmer and zero ignores this input.",
+          "name": "Ambient · Color temperature · Evening"
         },
         "zwave_multicast": {
           "description": "Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",
@@ -564,7 +648,7 @@
       "options": {
         "simple": "Solar elevation and weather",
         "windows": "Sun, weather and window orientation",
-        "ambient": "Ambient (brighter or dimmer)"
+        "ambient": "Ambient (brightness and color temperature)"
       }
     },
     "daylight_weather_curve": {

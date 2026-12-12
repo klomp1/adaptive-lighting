@@ -1,4 +1,4 @@
-"""Combine signed solar, weather and local time adjustments to AL brightness."""
+"""Combine signed solar, weather and time adjustments to brightness and white point."""
 
 from dataclasses import dataclass
 
@@ -31,6 +31,22 @@ class AmbientWeights:
     evening: float = 0.0
 
 
+@dataclass(frozen=True)
+class AmbientProfile:
+    """Independent channel weights sharing a single set of event listeners."""
+
+    brightness: AmbientWeights
+    color_temp: AmbientWeights
+
+    @property
+    def uses_clock(self) -> bool:
+        """Listen for local time changes when either channel uses time of day."""
+        return any(
+            w.morning or w.midday or w.evening
+            for w in (self.brightness, self.color_temp)
+        )
+
+
 def _time_weight(hour: float, weights: AmbientWeights) -> float:
     """Interpolate local clock weights, returning to zero at both midnights."""
     if hour < 8:
@@ -54,7 +70,7 @@ def ambient_adjustment(
     span: int,
     curve: str,
 ) -> float:
-    """Return the combined adjustment in percentage points before AL limits.
+    """Return an adjustment in the span's units (percentage points or kelvin).
 
     For missing or invalid cloud readings, use 50% for partly cloudy, 100% for
     cloudy or windy-variant, and 0% otherwise. A sun or window adjustment also

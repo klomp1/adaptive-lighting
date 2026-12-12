@@ -10,6 +10,7 @@ try:
 except ImportError:
     from voluptuous_serialize import convert as to_field_list
 from homeassistant.components.adaptive_lighting.const import (
+    AMBIENT_COLOR_WEIGHT_KEYS,
     AMBIENT_WEIGHT_KEYS,
     BASIC_OPTIONS,
     CONF_COLOR_TEMP_MODE,
@@ -32,6 +33,7 @@ from homeassistant.components.adaptive_lighting.const import (
     DEFAULT_NAME,
     DOMAIN,
     NONE_STR,
+    PROFILE_SLIDERS,
     VALIDATION_TUPLES,
 )
 from homeassistant.config_entries import SOURCE_IMPORT
@@ -54,7 +56,8 @@ BASIC_DATA.pop(CONF_WEATHER_ENTITY)  # The entity picker omits an empty selectio
 ADVANCED_DATA = {
     key: value
     for key, value in DEFAULT_DATA.items()
-    if key not in BASIC_OPTIONS and key not in DAYLIGHT_WINDOW_BEARINGS
+    if key not in BASIC_OPTIONS
+    and not (key in PROFILE_SLIDERS and key in OPTIONAL_FIELDS)
 }
 
 
@@ -245,6 +248,7 @@ async def test_options_schema_has_each_setting_once(hass):
         *DAYLIGHT_WINDOW_BEARINGS,
         *DAYLIGHT_WEIGHT_DEFAULTS,
         *AMBIENT_WEIGHT_KEYS.values(),
+        *AMBIENT_COLOR_WEIGHT_KEYS.values(),
     ):
         control = fields[name]["selector"]["number"]
         assert (control["mode"], control["min"], control["max"], control["step"]) == (
@@ -272,6 +276,20 @@ async def test_options_schema_has_each_setting_once(hass):
         == "%"
     )
     assert "unit_of_measurement" not in fields["ambient_range"]["selector"]["number"]
+    for name, minimum, maximum in (
+        ("ambient_base_color_temp", 1000, 10000),
+        ("ambient_color_range", 0, 9000),
+    ):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            minimum,
+            maximum,
+            1,
+        )
+        assert control["unit_of_measurement"] == "K"
+    assert fields["ambient_color_range"]["default"] == 500
+    assert "default" not in fields["ambient_base_color_temp"]
     assert fields["min_brightness"]["default"] == 12
     assert fields["min_brightness"]["valueMin"] == 1
     assert fields["min_brightness"]["valueMax"] == 100
@@ -663,8 +681,16 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
             "ambient_base_brightness": 80,
             "ambient_sun_weight": 0.0,
             "ambient_cloud_weight": -0.4,
+            "ambient_base_color_temp": 4200,
+            "ambient_color_range": 750,
+            "ambient_color_fog_weight": 0,
         },
-        options={"daylight_weather_curve": "tanh", "ambient_sun_weight": 0.8},
+        options={
+            "daylight_weather_curve": "tanh",
+            "ambient_sun_weight": 0.8,
+            "ambient_color_fog_weight": 0.65,
+            "ambient_base_color_temp": NONE_STR,
+        },
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
@@ -689,6 +715,9 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
         "ambient_base_brightness": 80,
         "ambient_sun_weight": 0.0 if source == SOURCE_IMPORT else 0.8,
         "ambient_cloud_weight": -0.4,
+        "ambient_base_color_temp": 4200 if source == SOURCE_IMPORT else NONE_STR,
+        "ambient_color_range": 750,
+        "ambient_color_fog_weight": 0 if source == SOURCE_IMPORT else 0.65,
     }
 
 
@@ -707,6 +736,12 @@ async def test_ambient_options_round_trip(hass):
         ("ambient_sun_weight", False),
         ("ambient_fog_weight", float("nan")),
         ("ambient_morning_weight", -1.1),
+        ("ambient_color_range", 9001),
+        ("ambient_color_range", 0.2),
+        ("ambient_base_color_temp", 3000.5),
+        ("ambient_base_color_temp", 999),
+        ("ambient_color_sun_weight", True),
+        ("ambient_color_fog_weight", 1.01),
     ):
         with pytest.raises(InvalidData):
             await hass.config_entries.options.async_configure(
@@ -720,6 +755,9 @@ async def test_ambient_options_round_trip(hass):
         "ambient_cloud_weight": -0.4,
         "ambient_north_weight": 0,
         "ambient_twilight_weight": -0.5,
+        "ambient_color_range": 900,
+        "ambient_color_sun_weight": -0.65,
+        "ambient_color_fog_weight": 1,
         "daylight_weather_curve": "tanh",
         "daylight_apply_to_profile": False,
     }
@@ -732,7 +770,38 @@ async def test_ambient_options_round_trip(hass):
     assert entry.options["daylight_sun_weight"] == -0.8
     assert isinstance(entry.options["ambient_base_brightness"], int)
     assert isinstance(entry.options["ambient_range"], int)
+    assert isinstance(entry.options["ambient_color_range"], int)
     form = await hass.config_entries.options.async_init(entry.entry_id)
     assert _schema_defaults(form["data_schema"])["daylight_mode"] == "ambient"
     defaults = _schema_defaults(_advanced_section(form).schema)
     assert {key: defaults[key] for key in advanced} == advanced
+
+
+async def test_ambient_color_base_set_and_clear(hass):
+    """A cleared color temperature follows the profile even with stale entry data."""
+    key = "ambient_base_color_temp"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_NAME: "Ambient", "daylight_mode": "ambient", key: 4000},
+    )
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {key: 4250, "ambient_color_fog_weight": 0.75}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert isinstance(entry.options[key], int)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    marker = next(item for item in _advanced_section(form).schema.schema if item == key)
+    assert marker.description == {"suggested_value": 4250}
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[key] == NONE_STR
+    assert entry.options["ambient_color_fog_weight"] == 0.75
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    marker = next(item for item in _advanced_section(form).schema.schema if item == key)
+    assert marker.description is None

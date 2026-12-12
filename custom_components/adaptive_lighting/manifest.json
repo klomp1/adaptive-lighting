@@ -14,9 +14,9 @@
   "dependencies": [
     "light"
   ],
-  "documentation": "https://github.com/klomp1/adaptive-lighting/tree/1.35.1-mc.4.alc.2#readme",
+  "documentation": "https://github.com/klomp1/adaptive-lighting/tree/1.35.1-mc.4.alc.3#readme",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/klomp1/adaptive-lighting/issues",
   "requirements": [],
-  "version": "1.35.1-mc.4.alc.2"
+  "version": "1.35.1-mc.4.alc.3"
 }

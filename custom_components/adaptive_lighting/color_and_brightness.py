@@ -378,6 +378,7 @@ class SunLightSettings:
     daylight_reduction: int = 0
     daylight_endpoint_factor: Callable[[], float] | None = None
     ambient_brightness: Callable[[], int] | None = None
+    ambient_color_temp: Callable[[], int] | None = None
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -447,7 +448,7 @@ class SunLightSettings:
     def _color_ramp_and_night_fraction(
         self,
         dt: datetime.datetime,
-    ) -> tuple[float, float | None] | None:
+    ) -> tuple[int, float | None] | None:
         """Return the ramp color and its weight in the sleep blend, if found."""
         assert self.color_temp_mode in ("linear", "tanh")
         endpoints = self.sun.horizon_events(dt)
@@ -475,6 +476,7 @@ class SunLightSettings:
             # Blend from a fixed ramp endpoint; do not keep following the tanh tail.
             event, x = SunEvent.SUNSET, dark
 
+        day_color_temp = self._day_color_temp()
         base_ct = self._sun_event_ramp(
             event,
             x,
@@ -482,9 +484,9 @@ class SunLightSettings:
             dark,
             light,
             self.min_color_temp,
-            self.max_color_temp,
+            day_color_temp,
         )
-        return base_ct, fraction
+        return _round_kelvin(base_ct, self.min_color_temp, day_color_temp), fraction
 
     def brightness_pct(self, dt: datetime.datetime, is_sleep: bool) -> float | None:
         """Calculate the brightness in %."""
@@ -533,11 +535,21 @@ class SunLightSettings:
             brightness * (1 - fraction),
         )
 
+    def _day_color_temp(self) -> int:
+        """Resolve the daytime white point without changing the configured limits."""
+        if self.ambient_color_temp is not None:
+            return self.ambient_color_temp()
+        return self.max_color_temp
+
     def color_temp_kelvin(self, sun_position: float) -> int:
         """Calculate the default color temperature from the sun's position."""
         if sun_position > 0:
-            delta = self.max_color_temp - self.min_color_temp
+            day_color_temp = self._day_color_temp()
+            delta = day_color_temp - self.min_color_temp
             ct = (delta * sun_position) + self.min_color_temp
+            if self.ambient_color_temp is not None:
+                # A dynamic endpoint can fall between the usual five-kelvin steps.
+                return _round_kelvin(ct, self.min_color_temp, day_color_temp)
             return 5 * round(ct / 5)  # round to nearest 5
         if sun_position == 0 or not self.adapt_until_sleep:
             return self.min_color_temp
@@ -657,12 +669,7 @@ class SunLightSettings:
                 ):
                     night_rgb = self.min_color_temp, -sun_position
             else:
-                base_ct, fraction = ramp
-                ramp_kelvin = _round_kelvin(
-                    base_ct,
-                    self.min_color_temp,
-                    self.max_color_temp,
-                )
+                ramp_kelvin, fraction = ramp
                 color_temp_kelvin = ramp_kelvin
                 if fraction is not None:
                     ct = (

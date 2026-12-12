@@ -78,20 +78,30 @@ field_labels = {
     const.CONF_DAYLIGHT_FALLBACK_FACTOR: "Fallback daylight factor",
     const.CONF_DAYLIGHT_APPLY_TO_PROFILE: "Apply compensation to profile",
     const.CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient · Base brightness",
-    const.CONF_AMBIENT_RANGE: "Ambient · Maximum change (percentage points)",
-    const.AMBIENT_WEIGHT_KEYS["sun"]: "Ambient · Sunlight",
-    const.AMBIENT_WEIGHT_KEYS["cloud"]: "Ambient · Cloud cover",
-    const.AMBIENT_WEIGHT_KEYS["fog"]: "Ambient · Fog",
-    const.AMBIENT_WEIGHT_KEYS["precipitation"]: "Ambient · Precipitation",
-    const.AMBIENT_WEIGHT_KEYS["north"]: "Ambient · North-facing windows",
-    const.AMBIENT_WEIGHT_KEYS["east"]: "Ambient · East-facing windows",
-    const.AMBIENT_WEIGHT_KEYS["south"]: "Ambient · South-facing windows",
-    const.AMBIENT_WEIGHT_KEYS["west"]: "Ambient · West-facing windows",
-    const.AMBIENT_WEIGHT_KEYS["twilight"]: "Ambient · Evening twilight",
-    const.AMBIENT_WEIGHT_KEYS["morning"]: "Ambient · Morning",
-    const.AMBIENT_WEIGHT_KEYS["midday"]: "Ambient · Midday",
-    const.AMBIENT_WEIGHT_KEYS["evening"]: "Ambient · Evening",
+    const.CONF_AMBIENT_RANGE: "Ambient · Maximum brightness change (percentage points)",
+    const.CONF_AMBIENT_BASE_COLOR_TEMP: "Ambient · Base color temperature",
+    const.CONF_AMBIENT_COLOR_RANGE: "Ambient · Maximum color temperature change",
 }
+ambient_labels = {
+    "sun": "Sunlight",
+    "cloud": "Cloud cover",
+    "fog": "Fog",
+    "precipitation": "Precipitation",
+    "north": "North-facing windows",
+    "east": "East-facing windows",
+    "south": "South-facing windows",
+    "west": "West-facing windows",
+    "twilight": "Evening twilight",
+    "morning": "Morning",
+    "midday": "Midday",
+    "evening": "Evening",
+}
+for channel, weight_keys in (
+    ("Brightness", const.AMBIENT_WEIGHT_KEYS),
+    ("Color temperature", const.AMBIENT_COLOR_WEIGHT_KEYS),
+):
+    for signal, key in weight_keys.items():
+        field_labels[key] = f"Ambient · {channel} · {ambient_labels[signal]}"
 data.update(field_labels)
 basic_data, advanced_data = _partition_options(data)
 basic_descriptions, advanced_descriptions = _partition_options(data_description)

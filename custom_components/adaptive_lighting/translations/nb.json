@@ -36,7 +36,7 @@
         "data_description": {
           "weather_entity": "Velg en værkilde for profilen. Uten værkilde slås kompensasjonen av i den enkle modellen og vindusmodellen. Ambient kan fortsatt bruke skumring og tid på døgnet.",
           "daylight_reduction": "Enkel modell. Maksimal reduksjon ved høy sol og klar himmel. Verdien 0 % slår av reduksjonen.",
-          "daylight_mode": "Velg enkel beregning med solhøyde og vær, en vindusmodell med filtrert lysfaktor eller Ambient. I Ambient kan sol, vær og tid på døgnet både øke og senke lysstyrken. Juster vektene under Avanserte innstillinger.",
+          "daylight_mode": "Velg enkel beregning med solhøyde og vær, en vindusmodell med filtrert lysfaktor eller Ambient. I Ambient kan sol, vær og tid på døgnet justere lysstyrke og fargetemperatur uavhengig av hverandre. Juster vektene under Avanserte innstillinger.",
           "interval": "Frekvens til å tilpasse lys, i sekunder.",
           "transition": "Varighet på overgang når lysene  endres, i sekunder.",
           "sleep_brightness": "Lysstyrkeprosent på lysene i sove modus.",
@@ -63,19 +63,33 @@
               "daylight_fallback_factor": "Reserveverdi for lysfaktor",
               "daylight_apply_to_profile": "Bruk kompensasjonen i profilen",
               "ambient_base_brightness": "Ambient · Grunnlysstyrke",
-              "ambient_range": "Ambient · Maksimal endring (prosentpoeng)",
-              "ambient_sun_weight": "Ambient · Sollys",
-              "ambient_cloud_weight": "Ambient · Skydekke",
-              "ambient_fog_weight": "Ambient · Tåke",
-              "ambient_precipitation_weight": "Ambient · Nedbør",
-              "ambient_north_weight": "Ambient · Vinduer mot nord",
-              "ambient_east_weight": "Ambient · Vinduer mot øst",
-              "ambient_south_weight": "Ambient · Vinduer mot sør",
-              "ambient_west_weight": "Ambient · Vinduer mot vest",
-              "ambient_twilight_weight": "Ambient · Skumring",
-              "ambient_morning_weight": "Ambient · Morgen",
-              "ambient_midday_weight": "Ambient · Midt på dagen",
-              "ambient_evening_weight": "Ambient · Kveld",
+              "ambient_range": "Ambient · Maksimal endring i lysstyrke (prosentpoeng)",
+              "ambient_sun_weight": "Ambient · Lysstyrke · Sollys",
+              "ambient_cloud_weight": "Ambient · Lysstyrke · Skydekke",
+              "ambient_fog_weight": "Ambient · Lysstyrke · Tåke",
+              "ambient_precipitation_weight": "Ambient · Lysstyrke · Nedbør",
+              "ambient_north_weight": "Ambient · Lysstyrke · Vinduer mot nord",
+              "ambient_east_weight": "Ambient · Lysstyrke · Vinduer mot øst",
+              "ambient_south_weight": "Ambient · Lysstyrke · Vinduer mot sør",
+              "ambient_west_weight": "Ambient · Lysstyrke · Vinduer mot vest",
+              "ambient_twilight_weight": "Ambient · Lysstyrke · Skumring",
+              "ambient_morning_weight": "Ambient · Lysstyrke · Morgen",
+              "ambient_midday_weight": "Ambient · Lysstyrke · Midt på dagen",
+              "ambient_evening_weight": "Ambient · Lysstyrke · Kveld",
+              "ambient_base_color_temp": "Ambient · Grunnverdi for fargetemperatur",
+              "ambient_color_range": "Ambient · Maksimal endring i fargetemperatur",
+              "ambient_color_sun_weight": "Ambient · Fargetemperatur · Sollys",
+              "ambient_color_cloud_weight": "Ambient · Fargetemperatur · Skydekke",
+              "ambient_color_fog_weight": "Ambient · Fargetemperatur · Tåke",
+              "ambient_color_precipitation_weight": "Ambient · Fargetemperatur · Nedbør",
+              "ambient_color_north_weight": "Ambient · Fargetemperatur · Vinduer mot nord",
+              "ambient_color_east_weight": "Ambient · Fargetemperatur · Vinduer mot øst",
+              "ambient_color_south_weight": "Ambient · Fargetemperatur · Vinduer mot sør",
+              "ambient_color_west_weight": "Ambient · Fargetemperatur · Vinduer mot vest",
+              "ambient_color_twilight_weight": "Ambient · Fargetemperatur · Skumring",
+              "ambient_color_morning_weight": "Ambient · Fargetemperatur · Morgen",
+              "ambient_color_midday_weight": "Ambient · Fargetemperatur · Midt på dagen",
+              "ambient_color_evening_weight": "Ambient · Fargetemperatur · Kveld",
               "initial_transition": "'initial_transition': overgangen (i sekunder) når lysene skrus av eller på - eller når 'sleep_state' endres",
               "prefer_rgb_color": "'prefer_rgb_color': benytt rgb i stedet for fargetemperatur dersom det er mulig",
               "transition_until_sleep": "transition_until_sleep: Når aktivert, Adaptive lightning vil behandle sove innstillingene som minimum, bevege seg til disse verdiene etter solnedgang.",
@@ -113,7 +127,7 @@
               "daylight_min_factor": "Vindusmodell. Nedre grense for lysfaktoren (0–1).",
               "daylight_max_factor": "Vindusmodell. Øvre grense for lysfaktoren (0–1).",
               "daylight_fallback_factor": "Vindusmodell. Startverdi når både inndata og en lagret faktor mangler. Verdien avgrenses av den nedre og øvre grensen.",
-              "daylight_apply_to_profile": "Gjelder vindusmodellen og Ambient. Slå på for å justere profilens lysstyrke på dagtid. Slå av for å se resultatet i bryterens attributter uten å endre lysstyrken.",
+              "daylight_apply_to_profile": "Vindusmodellen justerer lysstyrken på dagtid. Ambient kan også justere fargetemperaturen. Slå av for å forhåndsvise resultatet i bryterens attributter. I Ambient heter de `ambient_brightness_pct` og `ambient_color_temp_kelvin`.",
               "ambient_base_brightness": "Velg et utgangspunkt for lysstyrken på dagtid. 0 bruker profilens maksimum. Velg en lavere verdi for å gi rom for sterkere lys. Profilens minste og største lysstyrke gjelder fortsatt.",
               "ambient_range": "Angi hvor mange prosentpoeng lysstyrken kan øke eller synke fra grunnverdien. Alle bidrag summeres før grensen brukes. Med 60 % som grunnverdi og 20 prosentpoeng i utslag blir området 40–80 % innenfor profilens grenser.",
               "ambient_sun_weight": "Ved sol eller delvis skyet vær øker bidraget fra horisonten til 15° solhøyde. Skydekke svekker bidraget. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget.",
@@ -128,6 +142,20 @@
               "ambient_morning_weight": "Vekten øker gradvis fra midnatt til kl. 08 og avtar frem mot kl. 13 lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget.",
               "ambient_midday_weight": "Vekten øker gradvis fra kl. 08 til kl. 13 og avtar frem mot kl. 18 lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget.",
               "ambient_evening_weight": "Vekten øker gradvis fra kl. 13 til kl. 18 og avtar frem mot midnatt lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget.",
+              "ambient_base_color_temp": "Velg fargetemperaturen på dagtid i kelvin. Et tomt felt bruker profilens høyeste fargetemperatur. Velg en lavere verdi for å gi rom for kaldere lys. Profilens grenser gjelder når resultatet tas i bruk.",
+              "ambient_color_range": "Angi hvor mange kelvin fargetemperaturen kan øke eller synke fra grunnverdien. Bidragene summeres før grensen brukes. Med 4000 K som grunnverdi og 500 K i utslag blir området 3500–4500 K innenfor profilens grenser.",
+              "ambient_color_sun_weight": "Ved sol eller delvis skyet vær øker bidraget fra horisonten til 15° solhøyde. Skydekke svekker bidraget. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_cloud_weight": "Skydekket påvirker fargetemperaturen etter den valgte responskurven. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_fog_weight": "Gjelder når værkilden melder tåke. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_precipitation_weight": "Gjelder når værkilden melder regn, snø, sludd eller hagl. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_north_weight": "Sollys fra nord gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_east_weight": "Sollys fra øst gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_south_weight": "Sollys fra sør gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_west_weight": "Sollys fra vest gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_twilight_weight": "Vekten øker fra solnedgang til solen står 6° under horisonten. Den beholder full verdi så lenge solen synker videre. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_morning_weight": "Vekten øker gradvis fra midnatt til kl. 08 og avtar frem mot kl. 13 lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_midday_weight": "Vekten øker gradvis fra kl. 08 til kl. 13 og avtar frem mot kl. 18 lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
+              "ambient_color_evening_weight": "Vekten øker gradvis fra kl. 13 til kl. 18 og avtar frem mot midnatt lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget.",
               "initial_transition": "Varighet på første overgang når lysene endres fra `off` til `on` i sekunder.",
               "sleep_rgb_or_color_temp": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus.",
               "sleep_rgb_color": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")",
@@ -267,7 +295,7 @@
         },
         "daylight_mode": {
           "name": "Dagslysmodell (ALC)",
-          "description": "Velg enkel beregning med solhøyde og vær, en vindusmodell med filtrert lysfaktor eller Ambient. I Ambient kan sol, vær og tid på døgnet både øke og senke lysstyrken. Juster vektene under Avanserte innstillinger."
+          "description": "Velg enkel beregning med solhøyde og vær, en vindusmodell med filtrert lysfaktor eller Ambient. I Ambient kan sol, vær og tid på døgnet justere lysstyrke og fargetemperatur uavhengig av hverandre. Juster vektene under Avanserte innstillinger."
         },
         "daylight_facades": {
           "name": "Vindusretninger",
@@ -299,7 +327,7 @@
         },
         "daylight_apply_to_profile": {
           "name": "Bruk kompensasjonen i profilen",
-          "description": "Gjelder vindusmodellen og Ambient. Slå på for å justere profilens lysstyrke på dagtid. Slå av for å se resultatet i bryterens attributter uten å endre lysstyrken."
+          "description": "Vindusmodellen justerer lysstyrken på dagtid. Ambient kan også justere fargetemperaturen. Slå av for å forhåndsvise resultatet i bryterens attributter. I Ambient heter de `ambient_brightness_pct` og `ambient_color_temp_kelvin`."
         },
         "daylight_window_north": {
           "name": "Vinduer mot nord",
@@ -350,56 +378,112 @@
           "description": "Velg et utgangspunkt for lysstyrken på dagtid. 0 bruker profilens maksimum. Velg en lavere verdi for å gi rom for sterkere lys. Profilens minste og største lysstyrke gjelder fortsatt."
         },
         "ambient_range": {
-          "name": "Ambient · Maksimal endring (prosentpoeng)",
+          "name": "Ambient · Maksimal endring i lysstyrke (prosentpoeng)",
           "description": "Angi hvor mange prosentpoeng lysstyrken kan øke eller synke fra grunnverdien. Alle bidrag summeres før grensen brukes. Med 60 % som grunnverdi og 20 prosentpoeng i utslag blir området 40–80 % innenfor profilens grenser."
         },
         "ambient_sun_weight": {
-          "name": "Ambient · Sollys",
+          "name": "Ambient · Lysstyrke · Sollys",
           "description": "Ved sol eller delvis skyet vær øker bidraget fra horisonten til 15° solhøyde. Skydekke svekker bidraget. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_cloud_weight": {
-          "name": "Ambient · Skydekke",
+          "name": "Ambient · Lysstyrke · Skydekke",
           "description": "Skydekket påvirker lysstyrken etter den valgte responskurven. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_fog_weight": {
-          "name": "Ambient · Tåke",
+          "name": "Ambient · Lysstyrke · Tåke",
           "description": "Gjelder når værkilden melder tåke. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_precipitation_weight": {
-          "name": "Ambient · Nedbør",
+          "name": "Ambient · Lysstyrke · Nedbør",
           "description": "Gjelder når værkilden melder regn, snø, sludd eller hagl. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_north_weight": {
-          "name": "Ambient · Vinduer mot nord",
+          "name": "Ambient · Lysstyrke · Vinduer mot nord",
           "description": "Sollys fra nord gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_east_weight": {
-          "name": "Ambient · Vinduer mot øst",
+          "name": "Ambient · Lysstyrke · Vinduer mot øst",
           "description": "Sollys fra øst gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_south_weight": {
-          "name": "Ambient · Vinduer mot sør",
+          "name": "Ambient · Lysstyrke · Vinduer mot sør",
           "description": "Sollys fra sør gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_west_weight": {
-          "name": "Ambient · Vinduer mot vest",
+          "name": "Ambient · Lysstyrke · Vinduer mot vest",
           "description": "Sollys fra vest gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_twilight_weight": {
-          "name": "Ambient · Skumring",
+          "name": "Ambient · Lysstyrke · Skumring",
           "description": "Vekten øker fra solnedgang til solen står 6° under horisonten. Den beholder full verdi så lenge solen synker videre. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_morning_weight": {
-          "name": "Ambient · Morgen",
+          "name": "Ambient · Lysstyrke · Morgen",
           "description": "Vekten øker gradvis fra midnatt til kl. 08 og avtar frem mot kl. 13 lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_midday_weight": {
-          "name": "Ambient · Midt på dagen",
+          "name": "Ambient · Lysstyrke · Midt på dagen",
           "description": "Vekten øker gradvis fra kl. 08 til kl. 13 og avtar frem mot kl. 18 lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
         },
         "ambient_evening_weight": {
-          "name": "Ambient · Kveld",
+          "name": "Ambient · Lysstyrke · Kveld",
           "description": "Vekten øker gradvis fra kl. 13 til kl. 18 og avtar frem mot midnatt lokal tid. Pluss gir sterkere lys, minus gir svakere lys og 0 slår av bidraget."
+        },
+        "ambient_base_color_temp": {
+          "name": "Ambient · Grunnverdi for fargetemperatur",
+          "description": "Velg fargetemperaturen på dagtid i kelvin. Et tomt felt bruker profilens høyeste fargetemperatur. Velg en lavere verdi for å gi rom for kaldere lys. Profilens grenser gjelder når resultatet tas i bruk."
+        },
+        "ambient_color_range": {
+          "name": "Ambient · Maksimal endring i fargetemperatur",
+          "description": "Angi hvor mange kelvin fargetemperaturen kan øke eller synke fra grunnverdien. Bidragene summeres før grensen brukes. Med 4000 K som grunnverdi og 500 K i utslag blir området 3500–4500 K innenfor profilens grenser."
+        },
+        "ambient_color_sun_weight": {
+          "name": "Ambient · Fargetemperatur · Sollys",
+          "description": "Ved sol eller delvis skyet vær øker bidraget fra horisonten til 15° solhøyde. Skydekke svekker bidraget. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_cloud_weight": {
+          "name": "Ambient · Fargetemperatur · Skydekke",
+          "description": "Skydekket påvirker fargetemperaturen etter den valgte responskurven. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_fog_weight": {
+          "name": "Ambient · Fargetemperatur · Tåke",
+          "description": "Gjelder når værkilden melder tåke. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_precipitation_weight": {
+          "name": "Ambient · Fargetemperatur · Nedbør",
+          "description": "Gjelder når værkilden melder regn, snø, sludd eller hagl. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_north_weight": {
+          "name": "Ambient · Fargetemperatur · Vinduer mot nord",
+          "description": "Sollys fra nord gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_east_weight": {
+          "name": "Ambient · Fargetemperatur · Vinduer mot øst",
+          "description": "Sollys fra øst gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_south_weight": {
+          "name": "Ambient · Fargetemperatur · Vinduer mot sør",
+          "description": "Sollys fra sør gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_west_weight": {
+          "name": "Ambient · Fargetemperatur · Vinduer mot vest",
+          "description": "Sollys fra vest gir størst utslag. Bidraget avtar til null ved 90° avvik i begge retninger. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_twilight_weight": {
+          "name": "Ambient · Fargetemperatur · Skumring",
+          "description": "Vekten øker fra solnedgang til solen står 6° under horisonten. Den beholder full verdi så lenge solen synker videre. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_morning_weight": {
+          "name": "Ambient · Fargetemperatur · Morgen",
+          "description": "Vekten øker gradvis fra midnatt til kl. 08 og avtar frem mot kl. 13 lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_midday_weight": {
+          "name": "Ambient · Fargetemperatur · Midt på dagen",
+          "description": "Vekten øker gradvis fra kl. 08 til kl. 13 og avtar frem mot kl. 18 lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
+        },
+        "ambient_color_evening_weight": {
+          "name": "Ambient · Fargetemperatur · Kveld",
+          "description": "Vekten øker gradvis fra kl. 13 til kl. 18 og avtar frem mot midnatt lokal tid. Pluss gir kaldere hvitt lys, minus gir varmere hvitt lys og 0 slår av bidraget."
         }
       },
       "description": "Endre hvilken som helst innstilling i bryteren. Alle valg er det samme som i konfigurasjons prosessen."
@@ -450,7 +534,7 @@
       "options": {
         "simple": "Solhøyde og vær",
         "windows": "Sol, vær og vindusretning",
-        "ambient": "Ambient (sterkere eller svakere lys)"
+        "ambient": "Ambient (lysstyrke og fargetemperatur)"
       }
     },
     "daylight_weather_curve": {

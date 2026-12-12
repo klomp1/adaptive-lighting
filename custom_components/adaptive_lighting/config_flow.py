@@ -18,6 +18,8 @@ from homeassistant.helpers.selector import (
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
     CONF_AMBIENT_BASE_BRIGHTNESS,
+    CONF_AMBIENT_BASE_COLOR_TEMP,
+    CONF_AMBIENT_COLOR_RANGE,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_DAYLIGHT_FACADES,
     CONF_DAYLIGHT_MIN_FACTOR,
@@ -47,6 +49,13 @@ OPTIONS_FLOW_DESCRIPTION_PLACEHOLDERS = {
     "docs_url": "https://github.com/basnijholt/adaptive-lighting#readme",
 }
 ADVANCED_OPTIONS_SECTION = "advanced"
+PROFILE_SLIDER_UNITS = {
+    CONF_AMBIENT_BASE_BRIGHTNESS: "%",
+    CONF_DAYLIGHT_RESPONSE_UP: "%",
+    CONF_DAYLIGHT_RESPONSE_DOWN: "%",
+    CONF_AMBIENT_BASE_COLOR_TEMP: "K",
+    CONF_AMBIENT_COLOR_RANGE: "K",
+}
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -265,12 +274,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 step=step,
                 mode=NumberSelectorMode.SLIDER,
             )
-            if name in (
-                CONF_AMBIENT_BASE_BRIGHTNESS,
-                CONF_DAYLIGHT_RESPONSE_UP,
-                CONF_DAYLIGHT_RESPONSE_DOWN,
-            ):
-                config["unit_of_measurement"] = "%"
+            if name in PROFILE_SLIDER_UNITS:
+                config["unit_of_measurement"] = PROFILE_SLIDER_UNITS[name]
             to_replace[name] = ProfileSlider(config)
 
         basic_schema: dict[vol.Marker, Any] = {}

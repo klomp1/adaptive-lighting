@@ -403,6 +403,8 @@ CONF_DAYLIGHT_FALLBACK_FACTOR = "daylight_fallback_factor"
 CONF_DAYLIGHT_APPLY_TO_PROFILE = "daylight_apply_to_profile"
 CONF_AMBIENT_BASE_BRIGHTNESS = "ambient_base_brightness"
 CONF_AMBIENT_RANGE = "ambient_range"
+CONF_AMBIENT_BASE_COLOR_TEMP = "ambient_base_color_temp"
+CONF_AMBIENT_COLOR_RANGE = "ambient_color_range"
 
 _AMBIENT_SIGNALS = {
     "sun": "sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover",
@@ -421,10 +423,13 @@ _AMBIENT_SIGNALS = {
 AMBIENT_WEIGHT_KEYS = {
     signal: f"ambient_{signal}_weight" for signal in _AMBIENT_SIGNALS
 }
+AMBIENT_COLOR_WEIGHT_KEYS = {
+    signal: f"ambient_color_{signal}_weight" for signal in _AMBIENT_SIGNALS
+}
 
 DOCS.update(
     {
-        CONF_DAYLIGHT_MODE: "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to brighten or dim with sun, weather and time of day.",
+        CONF_DAYLIGHT_MODE: "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to adjust brightness and color temperature independently with sun, weather and time of day.",
         CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
         **{
             key: f"Set the total weight of windows facing {bearing}°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width."
@@ -441,13 +446,27 @@ DOCS.update(
         CONF_DAYLIGHT_MIN_FACTOR: "Windows model. Lowest allowed daylight factor (0-1).",
         CONF_DAYLIGHT_MAX_FACTOR: "Windows model. Highest allowed daylight factor (0-1).",
         CONF_DAYLIGHT_FALLBACK_FACTOR: "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
-        CONF_DAYLIGHT_APPLY_TO_PROFILE: "Windows and Ambient models. Apply compensation to this profile's daytime brightness. Turn off to preview the result in the switch attributes.",
+        CONF_DAYLIGHT_APPLY_TO_PROFILE: (
+            "Apply daytime brightness compensation in Windows and Ambient modes. "
+            "Ambient also adjusts color temperature. Turn off to preview the results "
+            "in the switch attributes. In Ambient mode, look for `ambient_brightness_pct` "
+            "and `ambient_color_temp_kelvin`."
+        ),
         CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient model. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.",
         CONF_AMBIENT_RANGE: "Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
         **{
             AMBIENT_WEIGHT_KEYS[signal]: (
                 f"Ambient model. Adjust brightness for {description}. "
                 "Positive values brighten, negative values dim and zero ignores this input."
+            )
+            for signal, description in _AMBIENT_SIGNALS.items()
+        },
+        CONF_AMBIENT_BASE_COLOR_TEMP: "Ambient model. Set the neutral daytime color temperature in kelvin. Clear to use the profile maximum. Choose a lower value to leave room for cooler light. The profile limits still apply.",
+        CONF_AMBIENT_COLOR_RANGE: "Ambient model. Set the maximum color temperature change in either direction in kelvin. The color weights add together before this limit applies.",
+        **{
+            AMBIENT_COLOR_WEIGHT_KEYS[signal]: (
+                f"Ambient model. Adjust color temperature for {description}. "
+                "Positive values make the light cooler, negative values make it warmer and zero ignores this input."
             )
             for signal, description in _AMBIENT_SIGNALS.items()
         },
@@ -628,7 +647,7 @@ class ProfileSlider(selector.NumberSelector):
     """Reject booleans and non-finite numbers before the UI coerces them."""
 
     def __call__(self, data: Any) -> float:
-        """Require whole numbers for the percentage and range controls."""
+        """Require whole numbers for percentage and kelvin controls."""
         value = super().__call__(_finite_number(data))
         return _whole_number(value) if self.config.get("step") == 1 else value
 
@@ -639,6 +658,7 @@ PROFILE_SLIDERS = {
             *DAYLIGHT_WINDOW_BEARINGS,
             *DAYLIGHT_WEIGHT_DEFAULTS,
             *AMBIENT_WEIGHT_KEYS.values(),
+            *AMBIENT_COLOR_WEIGHT_KEYS.values(),
         ),
         (-1, 1, 0.01),
     ),
@@ -650,6 +670,8 @@ PROFILE_SLIDERS = {
     CONF_DAYLIGHT_FALLBACK_FACTOR: (0, 1, 0.01),
     CONF_AMBIENT_BASE_BRIGHTNESS: (0, 100, 1),
     CONF_AMBIENT_RANGE: (0, 100, 1),
+    CONF_AMBIENT_BASE_COLOR_TEMP: (1000, 10000, 1),
+    CONF_AMBIENT_COLOR_RANGE: (0, 9000, 1),
 }
 
 _SLIDER_VALIDATORS: dict[str, vol.All | vol.Any] = {
@@ -661,8 +683,8 @@ _SLIDER_VALIDATORS: dict[str, vol.All | vol.Any] = {
     for name, (low, high, step) in PROFILE_SLIDERS.items()
 }
 
-# Clear a direction with YAML null or the marker used by the options flow.
-for _key in DAYLIGHT_WINDOW_BEARINGS:
+# Clear an optional slider with YAML null or the marker used by the options flow.
+for _key in (*DAYLIGHT_WINDOW_BEARINGS, CONF_AMBIENT_BASE_COLOR_TEMP):
     _SLIDER_VALIDATORS[_key] = vol.Any(None, NONE_STR, _SLIDER_VALIDATORS[_key])
 
 
@@ -722,6 +744,16 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     ),
     (CONF_AMBIENT_RANGE, 20, _SLIDER_VALIDATORS[CONF_AMBIENT_RANGE]),
     *((key, 0.0, _SLIDER_VALIDATORS[key]) for key in AMBIENT_WEIGHT_KEYS.values()),
+    (
+        CONF_AMBIENT_BASE_COLOR_TEMP,
+        NONE_STR,
+        _SLIDER_VALIDATORS[CONF_AMBIENT_BASE_COLOR_TEMP],
+    ),
+    (CONF_AMBIENT_COLOR_RANGE, 500, _SLIDER_VALIDATORS[CONF_AMBIENT_COLOR_RANGE]),
+    *(
+        (key, 0.0, _SLIDER_VALIDATORS[key])
+        for key in AMBIENT_COLOR_WEIGHT_KEYS.values()
+    ),
 ]
 
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
