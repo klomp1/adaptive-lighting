@@ -10,6 +10,7 @@ try:
 except ImportError:
     from voluptuous_serialize import convert as to_field_list
 from homeassistant.components.adaptive_lighting.const import (
+    AMBIENT_WEIGHT_KEYS,
     BASIC_OPTIONS,
     CONF_COLOR_TEMP_MODE,
     CONF_COLOR_TEMP_MODE_TIME_DARK,
@@ -221,6 +222,7 @@ async def test_options_schema_has_each_setting_once(hass):
     assert fields["daylight_mode"]["selector"]["select"]["options"] == [
         "simple",
         "windows",
+        "ambient",
     ]
     assert fields["daylight_weather_curve"]["selector"]["select"]["options"] == [
         "linear",
@@ -239,7 +241,11 @@ async def test_options_schema_has_each_setting_once(hass):
             1,
         )
         assert "unit_of_measurement" not in control
-    for name in (*DAYLIGHT_WINDOW_BEARINGS, *DAYLIGHT_WEIGHT_DEFAULTS):
+    for name in (
+        *DAYLIGHT_WINDOW_BEARINGS,
+        *DAYLIGHT_WEIGHT_DEFAULTS,
+        *AMBIENT_WEIGHT_KEYS.values(),
+    ):
         control = fields[name]["selector"]["number"]
         assert (control["mode"], control["min"], control["max"], control["step"]) == (
             "slider",
@@ -247,7 +253,12 @@ async def test_options_schema_has_each_setting_once(hass):
             1,
             0.01,
         )
-    for name, default in (("daylight_response_up", 30), ("daylight_response_down", 14)):
+    for name, default in (
+        ("daylight_response_up", 30),
+        ("daylight_response_down", 14),
+        ("ambient_base_brightness", 0),
+        ("ambient_range", 20),
+    ):
         control = fields[name]["selector"]["number"]
         assert (control["mode"], control["min"], control["max"], control["step"]) == (
             "slider",
@@ -256,6 +267,11 @@ async def test_options_schema_has_each_setting_once(hass):
             1,
         )
         assert fields[name]["default"] == default
+    assert (
+        fields["ambient_base_brightness"]["selector"]["number"]["unit_of_measurement"]
+        == "%"
+    )
+    assert "unit_of_measurement" not in fields["ambient_range"]["selector"]["number"]
     assert fields["min_brightness"]["default"] == 12
     assert fields["min_brightness"]["valueMin"] == 1
     assert fields["min_brightness"]["valueMax"] == 100
@@ -630,7 +646,8 @@ async def test_window_override_zero_and_clear(hass):
 
 
 @pytest.mark.parametrize("source", [SOURCE_IMPORT, "user"])
-async def test_duplicate_keeps_effective_daylight_settings(hass, source):
+@pytest.mark.parametrize("mode", ["windows", "ambient"])
+async def test_duplicate_keeps_effective_daylight_settings(hass, source, mode):
     """Keep the configured source, explicit zero and the authoritative weather curve."""
     entry = MockConfigEntry(
         source=source,
@@ -639,12 +656,15 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source):
         data={
             CONF_NAME: "Source",
             CONF_WEATHER_ENTITY: "weather.home",
-            "daylight_mode": "windows",
+            "daylight_mode": mode,
             "daylight_window_west": 0,
             "daylight_weather_curve": "linear",
             "daylight_apply_to_profile": False,
+            "ambient_base_brightness": 80,
+            "ambient_sun_weight": 0.0,
+            "ambient_cloud_weight": -0.4,
         },
-        options={"daylight_weather_curve": "tanh"},
+        options={"daylight_weather_curve": "tanh", "ambient_sun_weight": 0.8},
     )
     entry.add_to_hass(hass)
     result = await hass.config_entries.flow.async_init(
@@ -662,8 +682,57 @@ async def test_duplicate_keeps_effective_daylight_settings(hass, source):
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["options"] == {
         CONF_WEATHER_ENTITY: "weather.home",
-        "daylight_mode": "windows",
+        "daylight_mode": mode,
         "daylight_window_west": 0,
         "daylight_weather_curve": "linear" if source == SOURCE_IMPORT else "tanh",
         "daylight_apply_to_profile": False,
+        "ambient_base_brightness": 80,
+        "ambient_sun_weight": 0.0 if source == SOURCE_IMPORT else 0.8,
+        "ambient_cloud_weight": -0.4,
     }
+
+
+async def test_ambient_options_round_trip(hass):
+    """Save the selected ambient model and keep the independent Windows weights."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_NAME: "Ambient"},
+        options={"daylight_sun_weight": -0.8},
+    )
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    for key, value in (
+        ("ambient_base_brightness", 50.5),
+        ("ambient_range", True),
+        ("ambient_sun_weight", False),
+        ("ambient_fog_weight", float("nan")),
+        ("ambient_morning_weight", -1.1),
+    ):
+        with pytest.raises(InvalidData):
+            await hass.config_entries.options.async_configure(
+                form["flow_id"],
+                user_input={"daylight_mode": "ambient", "advanced": {key: value}},
+            )
+    advanced = {
+        "ambient_base_brightness": 80,
+        "ambient_range": 20,
+        "ambient_sun_weight": 1,
+        "ambient_cloud_weight": -0.4,
+        "ambient_north_weight": 0,
+        "ambient_twilight_weight": -0.5,
+        "daylight_weather_curve": "tanh",
+        "daylight_apply_to_profile": False,
+    }
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"daylight_mode": "ambient", "advanced": advanced},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["daylight_mode"] == "ambient"
+    assert entry.options["daylight_sun_weight"] == -0.8
+    assert isinstance(entry.options["ambient_base_brightness"], int)
+    assert isinstance(entry.options["ambient_range"], int)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _schema_defaults(form["data_schema"])["daylight_mode"] == "ambient"
+    defaults = _schema_defaults(_advanced_section(form).schema)
+    assert {key: defaults[key] for key in advanced} == advanced

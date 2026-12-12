@@ -76,7 +76,21 @@ field_labels = {
     const.CONF_DAYLIGHT_MIN_FACTOR: "Minimum daylight factor",
     const.CONF_DAYLIGHT_MAX_FACTOR: "Maximum daylight factor",
     const.CONF_DAYLIGHT_FALLBACK_FACTOR: "Fallback daylight factor",
-    const.CONF_DAYLIGHT_APPLY_TO_PROFILE: "Apply daylight factor to profile",
+    const.CONF_DAYLIGHT_APPLY_TO_PROFILE: "Apply compensation to profile",
+    const.CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient · Base brightness",
+    const.CONF_AMBIENT_RANGE: "Ambient · Maximum change (percentage points)",
+    const.AMBIENT_WEIGHT_KEYS["sun"]: "Ambient · Sunlight",
+    const.AMBIENT_WEIGHT_KEYS["cloud"]: "Ambient · Cloud cover",
+    const.AMBIENT_WEIGHT_KEYS["fog"]: "Ambient · Fog",
+    const.AMBIENT_WEIGHT_KEYS["precipitation"]: "Ambient · Precipitation",
+    const.AMBIENT_WEIGHT_KEYS["north"]: "Ambient · North-facing windows",
+    const.AMBIENT_WEIGHT_KEYS["east"]: "Ambient · East-facing windows",
+    const.AMBIENT_WEIGHT_KEYS["south"]: "Ambient · South-facing windows",
+    const.AMBIENT_WEIGHT_KEYS["west"]: "Ambient · West-facing windows",
+    const.AMBIENT_WEIGHT_KEYS["twilight"]: "Ambient · Evening twilight",
+    const.AMBIENT_WEIGHT_KEYS["morning"]: "Ambient · Morning",
+    const.AMBIENT_WEIGHT_KEYS["midday"]: "Ambient · Midday",
+    const.AMBIENT_WEIGHT_KEYS["evening"]: "Ambient · Evening",
 }
 data.update(field_labels)
 basic_data, advanced_data = _partition_options(data)

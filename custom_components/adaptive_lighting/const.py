@@ -362,7 +362,8 @@ DOCS[CONF_MANUAL_BRIGHTNESS_THRESHOLD] = (
 
 CONF_WEATHER_ENTITY = "weather_entity"
 DOCS[CONF_WEATHER_ENTITY] = (
-    "Current weather entity used to estimate daylight. Clear to disable compensation."
+    "Choose a weather entity for current conditions. Clearing it disables Simple and "
+    "Windows compensation. Ambient can still use dusk and time of day."
 )
 CONF_DAYLIGHT_REDUCTION = "daylight_reduction"
 DOCS[CONF_DAYLIGHT_REDUCTION] = (
@@ -400,10 +401,30 @@ CONF_DAYLIGHT_MIN_FACTOR = "daylight_min_factor"
 CONF_DAYLIGHT_MAX_FACTOR = "daylight_max_factor"
 CONF_DAYLIGHT_FALLBACK_FACTOR = "daylight_fallback_factor"
 CONF_DAYLIGHT_APPLY_TO_PROFILE = "daylight_apply_to_profile"
+CONF_AMBIENT_BASE_BRIGHTNESS = "ambient_base_brightness"
+CONF_AMBIENT_RANGE = "ambient_range"
+
+_AMBIENT_SIGNALS = {
+    "sun": "sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover",
+    "cloud": "cloud cover using the selected weather curve",
+    "fog": "fog",
+    "precipitation": "rain, snow or hail",
+    **{
+        direction: f"sunlight through {direction}-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side"
+        for direction in ("north", "east", "south", "west")
+    },
+    "twilight": "dusk as the sun descends from 0° to -6°. The effect stays at full strength until solar midnight",
+    "morning": "the morning, peaking at 8 AM local time",
+    "midday": "midday, peaking at 1 PM local time",
+    "evening": "the evening, peaking at 6 PM local time",
+}
+AMBIENT_WEIGHT_KEYS = {
+    signal: f"ambient_{signal}_weight" for signal in _AMBIENT_SIGNALS
+}
 
 DOCS.update(
     {
-        CONF_DAYLIGHT_MODE: "Choose simple solar elevation or window orientation, weather and a filtered daylight factor.",
+        CONF_DAYLIGHT_MODE: "Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to brighten or dim with sun, weather and time of day.",
         CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.",
         **{
             key: f"Set the total weight of windows facing {bearing}°. Use -1 for no contribution, 0 for normal and +1 for double. Clearing uses the configured window directions. A new direction has a 90° half-width."
@@ -413,14 +434,23 @@ DOCS.update(
         CONF_DAYLIGHT_CLOUD_WEIGHT: "Windows model. Scale the loss of daylight from cloud cover. Use -1 for no loss, 0 for normal and +1 for double.",
         CONF_DAYLIGHT_FOG_WEIGHT: "Windows model. Scale the loss of daylight in fog. Use -1 for no loss, 0 for normal and +1 for double.",
         CONF_DAYLIGHT_PRECIPITATION_WEIGHT: "Windows model. Scale the loss of daylight from rain, snow and hail. Use -1 for no loss, 0 for normal and +1 for double.",
-        CONF_DAYLIGHT_WEATHER_CURVE: "Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
+        CONF_DAYLIGHT_WEATHER_CURVE: "Windows and Ambient models. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.",
         CONF_DAYLIGHT_CALIBRATION: "Windows model. Add this offset to lighting demand before applying the factor limits.",
         CONF_DAYLIGHT_RESPONSE_UP: "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
         CONF_DAYLIGHT_RESPONSE_DOWN: "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
         CONF_DAYLIGHT_MIN_FACTOR: "Windows model. Lowest allowed daylight factor (0-1).",
         CONF_DAYLIGHT_MAX_FACTOR: "Windows model. Highest allowed daylight factor (0-1).",
         CONF_DAYLIGHT_FALLBACK_FACTOR: "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
-        CONF_DAYLIGHT_APPLY_TO_PROFILE: "Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.",
+        CONF_DAYLIGHT_APPLY_TO_PROFILE: "Windows and Ambient models. Apply compensation to this profile's daytime brightness. Turn off to preview the result in the switch attributes.",
+        CONF_AMBIENT_BASE_BRIGHTNESS: "Ambient model. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.",
+        CONF_AMBIENT_RANGE: "Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.",
+        **{
+            AMBIENT_WEIGHT_KEYS[signal]: (
+                f"Ambient model. Adjust brightness for {description}. "
+                "Positive values brighten, negative values dim and zero ignores this input."
+            )
+            for signal, description in _AMBIENT_SIGNALS.items()
+        },
     },
 )
 
@@ -594,9 +624,22 @@ def _whole_number(value: float) -> int:
     return int(value)
 
 
+class ProfileSlider(selector.NumberSelector):
+    """Reject booleans and non-finite numbers before the UI coerces them."""
+
+    def __call__(self, data: Any) -> float:
+        """Require whole numbers for the percentage and range controls."""
+        value = super().__call__(_finite_number(data))
+        return _whole_number(value) if self.config.get("step") == 1 else value
+
+
 PROFILE_SLIDERS = {
     **dict.fromkeys(
-        (*DAYLIGHT_WINDOW_BEARINGS, *DAYLIGHT_WEIGHT_DEFAULTS),
+        (
+            *DAYLIGHT_WINDOW_BEARINGS,
+            *DAYLIGHT_WEIGHT_DEFAULTS,
+            *AMBIENT_WEIGHT_KEYS.values(),
+        ),
         (-1, 1, 0.01),
     ),
     CONF_DAYLIGHT_CALIBRATION: (-0.15, 0.15, 0.01),
@@ -605,6 +648,8 @@ PROFILE_SLIDERS = {
     CONF_DAYLIGHT_MIN_FACTOR: (0, 1, 0.01),
     CONF_DAYLIGHT_MAX_FACTOR: (0, 1, 0.01),
     CONF_DAYLIGHT_FALLBACK_FACTOR: (0, 1, 0.01),
+    CONF_AMBIENT_BASE_BRIGHTNESS: (0, 100, 1),
+    CONF_AMBIENT_RANGE: (0, 100, 1),
 }
 
 _SLIDER_VALIDATORS: dict[str, vol.All | vol.Any] = {
@@ -632,7 +677,7 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         "simple",
         selector.SelectSelector(
             selector.SelectSelectorConfig(
-                options=["simple", "windows"],
+                options=["simple", "windows", "ambient"],
                 mode=selector.SelectSelectorMode.DROPDOWN,
                 translation_key=CONF_DAYLIGHT_MODE,
             ),
@@ -670,6 +715,13 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         _SLIDER_VALIDATORS[CONF_DAYLIGHT_FALLBACK_FACTOR],
     ),
     (CONF_DAYLIGHT_APPLY_TO_PROFILE, True, cv.boolean),
+    (
+        CONF_AMBIENT_BASE_BRIGHTNESS,
+        0,
+        _SLIDER_VALIDATORS[CONF_AMBIENT_BASE_BRIGHTNESS],
+    ),
+    (CONF_AMBIENT_RANGE, 20, _SLIDER_VALIDATORS[CONF_AMBIENT_RANGE]),
+    *((key, 0.0, _SLIDER_VALIDATORS[key]) for key in AMBIENT_WEIGHT_KEYS.values()),
 ]
 
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [

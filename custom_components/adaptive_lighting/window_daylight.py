@@ -22,7 +22,7 @@ _WEATHER_PENALTY = {
     "clear-night": 0.0,
 }
 _CLOUD_CONDITIONS = {"cloudy", "partlycloudy", "windy-variant"}
-_PRECIPITATION = {"pouring", "lightning-rainy", "rainy", "snowy-rainy", "hail", "snowy"}
+PRECIPITATION = {"pouring", "lightning-rainy", "rainy", "snowy-rainy", "hail", "snowy"}
 
 
 @dataclass(frozen=True)
@@ -85,7 +85,8 @@ def weighted_facades(facades: Facades, overrides: dict[int, float]) -> Facades:
     return tuple(adjusted)
 
 
-def _finite_number(value: object) -> float | None:
+def finite_number(value: object) -> float | None:
+    """Read a finite numeric observation, rejecting booleans and missing values."""
     if not isinstance(value, (float, int, str)) or isinstance(value, bool):
         return None
     try:
@@ -95,13 +96,20 @@ def _finite_number(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _cloud_opacity(cloud: float | None, curve: str) -> float:
+def cloud_opacity(cloud: float | None, curve: str) -> float:
+    """Shape the cloud percentage into a fraction between zero and one."""
     fraction = min(100.0, max(0.0, cloud or 0.0)) / 100.0
     if curve == "logarithmic":
         return math.log1p(9.0 * fraction) / math.log(10.0)
     if curve == "tanh":
         return 0.5 + 0.5 * math.tanh(4.0 * fraction - 2.0) / math.tanh(2.0)
     return fraction
+
+
+def window_exposure(azimuth: float, bearing: float, width: float = 90.0) -> float:
+    """Return triangular exposure using the shortest angle across north."""
+    distance = abs((azimuth - bearing + 180.0) % 360.0 - 180.0)
+    return max(0.0, 1.0 - distance / width)
 
 
 def _condition_penalty(
@@ -115,7 +123,7 @@ def _condition_penalty(
         # Reducing the slider still attenuates both parts of the legacy cloud loss.
         scale = weights.cloud if cloud is None else min(0.0, weights.cloud)
         return penalty * (1.0 + scale)
-    if condition in _PRECIPITATION:
+    if condition in PRECIPITATION:
         return penalty * (1.0 + weights.precipitation)
     if condition == "fog":
         return penalty * (1.0 + weights.fog)
@@ -134,12 +142,10 @@ def _daylight_gain(
     sun = max(0.0, math.sin(math.radians(elevation))) ** 0.85
     windows = 0.0
     for bearing, weight, width in facades:
-        # Shortest angular distance lets a north-facing window span 359° and 1°.
-        distance = abs((azimuth - bearing + 180.0) % 360.0 - 180.0)
-        windows += weight * max(0.0, 1.0 - distance / width)
+        windows += weight * window_exposure(azimuth, bearing, width)
     window_gain = min(1.0, windows / 1.55)
     penalty = _condition_penalty((condition or "").lower(), cloud, weights)
-    sky = 1.0 - _cloud_opacity(cloud, weights.curve) * (1.0 + weights.cloud)
+    sky = 1.0 - cloud_opacity(cloud, weights.curve) * (1.0 + weights.cloud)
     gain = 0.14 * sun * (1.0 + weights.sun) + 0.08 * window_gain + 0.08 * sky - penalty
     if elevation < 10:
         return gain * 0.70
@@ -157,8 +163,8 @@ class WindowDaylight:
 
     def restore(self, raw: object, filtered: object) -> None:
         """Load numeric state and discard missing or malformed values."""
-        self.raw = _finite_number(raw)
-        self.filtered = _finite_number(filtered)
+        self.raw = finite_number(raw)
+        self.filtered = finite_number(filtered)
 
     def update(
         self,
@@ -178,10 +184,10 @@ class WindowDaylight:
     ) -> float:
         """Advance once on a changed rounded raw factor or a forced startup tick."""
         gain = _daylight_gain(
-            _finite_number(elevation) or 0.0,
-            _finite_number(azimuth) or 0.0,
+            finite_number(elevation) or 0.0,
+            finite_number(azimuth) or 0.0,
             condition,
-            _finite_number(cloud),
+            finite_number(cloud),
             facades,
             weights,
         )

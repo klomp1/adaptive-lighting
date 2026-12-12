@@ -17,6 +17,7 @@ from homeassistant.helpers.selector import (
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_AMBIENT_BASE_BRIGHTNESS,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_DAYLIGHT_FACADES,
     CONF_DAYLIGHT_MIN_FACTOR,
@@ -33,6 +34,7 @@ from .const import (  # pylint: disable=unused-import
     NONE_STR,
     PROFILE_SLIDERS,
     VALIDATION_TUPLES,
+    ProfileSlider,
     validate_daylight_bounds,
     validate_interval,
 )
@@ -263,9 +265,13 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 step=step,
                 mode=NumberSelectorMode.SLIDER,
             )
-            if name in (CONF_DAYLIGHT_RESPONSE_UP, CONF_DAYLIGHT_RESPONSE_DOWN):
+            if name in (
+                CONF_AMBIENT_BASE_BRIGHTNESS,
+                CONF_DAYLIGHT_RESPONSE_UP,
+                CONF_DAYLIGHT_RESPONSE_DOWN,
+            ):
                 config["unit_of_measurement"] = "%"
-            to_replace[name] = NumberSelector(config)
+            to_replace[name] = ProfileSlider(config)
 
         basic_schema: dict[vol.Marker, Any] = {}
         advanced_schema: dict[vol.Marker, Any] = {}

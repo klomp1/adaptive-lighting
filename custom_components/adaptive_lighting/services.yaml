@@ -81,7 +81,7 @@ change_switch_settings:
           - configuration
           - factory
     weather_entity:
-      description: Current weather entity used to estimate daylight. Clear to disable compensation.
+      description: Choose a weather entity for current conditions. Clearing it disables Simple and Windows compensation. Ambient can still use dusk and time of day.
       required: false
       selector:
         entity:
@@ -97,13 +97,14 @@ change_switch_settings:
           mode: slider
           unit_of_measurement: '%'
     daylight_mode:
-      description: Choose simple solar elevation or window orientation, weather and a filtered daylight factor.
+      description: Choose Simple for solar elevation, Windows for a filtered daylight factor, or Ambient to brighten or dim with sun, weather and time of day.
       required: false
       selector:
         select:
           options:
           - simple
           - windows
+          - ambient
           translation_key: daylight_mode
     daylight_facades:
       description: Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. The cardinal sliders can set or override a direction's weight.
@@ -184,7 +185,7 @@ change_switch_settings:
           step: 0.01
           mode: slider
     daylight_weather_curve:
-      description: Windows model. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.
+      description: Windows and Ambient models. Shape the response to cloud coverage. Linear treats equal changes equally, logarithmic emphasizes low coverage, and tanh emphasizes the middle of the range.
       required: false
       selector:
         select:
@@ -250,10 +251,137 @@ change_switch_settings:
           step: 0.01
           mode: slider
     daylight_apply_to_profile:
-      description: Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.
+      description: Windows and Ambient models. Apply compensation to this profile's daytime brightness. Turn off to preview the result in the switch attributes.
       required: false
       selector:
         boolean: null
+    ambient_base_brightness:
+      description: Ambient model. Set the neutral daytime brightness in percent. Zero uses the profile maximum. Choose a lower value to leave room to brighten. The profile limits still apply.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    ambient_range:
+      description: Ambient model. Set the maximum change in either direction in percentage points. The weights add together before this limit applies.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+    ambient_sun_weight:
+      description: Ambient model. Adjust brightness for sunny or partly cloudy skies. Sunlight increases from 0° to 15° elevation and decreases with cloud cover. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_cloud_weight:
+      description: Ambient model. Adjust brightness for cloud cover using the selected weather curve. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_fog_weight:
+      description: Ambient model. Adjust brightness for fog. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_precipitation_weight:
+      description: Ambient model. Adjust brightness for rain, snow or hail. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_north_weight:
+      description: Ambient model. Adjust brightness for sunlight through north-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_east_weight:
+      description: Ambient model. Adjust brightness for sunlight through east-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_south_weight:
+      description: Ambient model. Adjust brightness for sunlight through south-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_west_weight:
+      description: Ambient model. Adjust brightness for sunlight through west-facing windows. The effect peaks straight ahead and falls to zero at 90° on either side. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_twilight_weight:
+      description: Ambient model. Adjust brightness for dusk as the sun descends from 0° to -6°. The effect stays at full strength until solar midnight. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_morning_weight:
+      description: Ambient model. Adjust brightness for the morning, peaking at 8 AM local time. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_midday_weight:
+      description: Ambient model. Adjust brightness for midday, peaking at 1 PM local time. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
+    ambient_evening_weight:
+      description: Ambient model. Adjust brightness for the evening, peaking at 6 PM local time. Positive values brighten, negative values dim and zero ignores this input.
+      required: false
+      selector:
+        number:
+          min: -1
+          max: 1
+          step: 0.01
+          mode: slider
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false

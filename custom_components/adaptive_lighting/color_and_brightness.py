@@ -377,6 +377,7 @@ class SunLightSettings:
     daylight_factor: Callable[[], float] | None = None
     daylight_reduction: int = 0
     daylight_endpoint_factor: Callable[[], float] | None = None
+    ambient_brightness: Callable[[], int] | None = None
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -490,7 +491,9 @@ class SunLightSettings:
         if is_sleep:
             return self.sleep_brightness
         day_brightness = self.max_brightness
-        if self.daylight_endpoint_factor is not None:
+        if self.ambient_brightness is not None:
+            day_brightness = self.ambient_brightness()
+        elif self.daylight_endpoint_factor is not None:
             # Preserve fixed and inverted ranges, including profiles with a daytime floor.
             day_brightness = max(
                 min(self.min_brightness, self.max_brightness),
