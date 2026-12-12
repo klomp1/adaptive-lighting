@@ -23,6 +23,7 @@ from .const import (  # pylint: disable=unused-import
     CONF_AMBIENT_LUX_HYSTERESIS,
     CONF_AMBIENT_LUX_REFERENCE,
     CONF_AMBIENT_LUX_SMOOTHING,
+    CONF_AMBIENT_PRESET,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_DAYLIGHT_FACADES,
     CONF_DAYLIGHT_MIN_FACTOR,
@@ -34,15 +35,18 @@ from .const import (  # pylint: disable=unused-import
     CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     CONF_WEATHER_ENTITY,
     DAYLIGHT_VALIDATION_TUPLES,
+    DEFAULT_AMBIENT_PRESET,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
+    OPTION_SECTIONS,
     PROFILE_SLIDERS,
     VALIDATION_TUPLES,
     ProfileSlider,
     validate_daylight_bounds,
     validate_interval,
 )
+from .presets import expand_preset
 from .switch import validate
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,7 +55,6 @@ OPTIONS_FLOW_DESCRIPTION_PLACEHOLDERS = {
     "webapp_url": "https://adaptive-lighting.nijho.lt/simulator/",
     "docs_url": "https://github.com/basnijholt/adaptive-lighting#readme",
 }
-ADVANCED_OPTIONS_SECTION = "advanced"
 PROFILE_SLIDER_UNITS = {
     CONF_AMBIENT_BASE_BRIGHTNESS: "%",
     CONF_DAYLIGHT_RESPONSE_UP: "%",
@@ -61,6 +64,9 @@ PROFILE_SLIDER_UNITS = {
     CONF_AMBIENT_LUX_REFERENCE: "lx",
     CONF_AMBIENT_LUX_SMOOTHING: "s",
     CONF_AMBIENT_LUX_HYSTERESIS: "%",
+}
+OPTIONAL_FIELDS = {
+    name for name, default, _ in VALIDATION_TUPLES if default == NONE_STR
 }
 
 
@@ -91,10 +97,13 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_BRIGHTNESS_TOLERANCE,
                         CONF_MANUAL_BRIGHTNESS_THRESHOLD,
                     }
+                    # A neutral value may override a named preset in an import.
+                    preset = entry.data.get(CONF_AMBIENT_PRESET, DEFAULT_AMBIENT_PRESET)
                     copied_keys.update(
                         key
                         for key, default, _ in DAYLIGHT_VALIDATION_TUPLES
-                        if key in entry.options
+                        if preset != DEFAULT_AMBIENT_PRESET
+                        or key in entry.options
                         or entry.data.get(key, default) != default
                     )
                     for key in copied_keys.intersection(entry.data):
@@ -195,14 +204,37 @@ def validate_options(user_input: dict[str, Any], errors: dict[str, str]) -> None
             errors[CONF_DAYLIGHT_MIN_FACTOR] = "invalid_daylight_bounds"
 
 
+def _apply_selected_preset(
+    submitted: dict[str, Any],
+    current: dict[str, Any],
+    stored: dict[str, Any],
+) -> None:
+    """Apply a newly selected preset once, keeping intentional form edits."""
+    selected = submitted[CONF_AMBIENT_PRESET]
+    if selected == current[CONF_AMBIENT_PRESET]:
+        return
+
+    # A client selecting only a preset may omit the configured light list,
+    # weather entity, window directions, optional sliders and timestamps.
+    for key in (CONF_LIGHTS, CONF_DAYLIGHT_FACADES, *OPTIONAL_FIELDS):
+        if key in stored:
+            submitted.setdefault(key, stored[key])
+
+    # HA submits all required fields, including unchanged sliders in collapsed
+    # sections. Only a change relative to the displayed value is an override.
+    for key, value in expand_preset({CONF_AMBIENT_PRESET: selected}).items():
+        if submitted.get(key) == current.get(key):
+            submitted[key] = value
+
+
 class OptionsFlowHandler(config_entries.OptionsFlow):
     """Handle a option flow for Adaptive Lighting."""
 
     def _flatten_section_input(self, user_input: dict[str, Any]) -> dict[str, Any]:
-        """Flatten section input by merging nested 'advanced' dict into top level."""
+        """Persist all sections in the original flat options format."""
         flat_input: dict[str, Any] = {}
         for key, value in user_input.items():
-            if key == ADVANCED_OPTIONS_SECTION and isinstance(value, dict):
+            if key in OPTION_SECTIONS and isinstance(value, dict):
                 flat_input.update(value)
             else:
                 flat_input[key] = value
@@ -224,16 +256,14 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         if (interval := data[CONF_INTERVAL]) is not None:
             form_data[CONF_INTERVAL] = interval.total_seconds()
 
-        optional_fields = {
-            name for name, default, _ in VALIDATION_TUPLES if default == NONE_STR
-        }
         errors: dict[str, str] = {}
         if user_input is not None:
             flat_input = self._flatten_section_input(user_input)
+            _apply_selected_preset(flat_input, data, form_data)
             # Explicitly override legacy values in entry.data when fields are cleared.
             flat_input.setdefault(CONF_LIGHTS, [])
             flat_input.setdefault(CONF_DAYLIGHT_FACADES, "")
-            for name in optional_fields:
+            for name in OPTIONAL_FIELDS:
                 value = flat_input.get(name)
                 flat_input[name] = NONE_STR if value in (None, "") else value
             validate_options(flat_input, errors)
@@ -284,12 +314,11 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 config["unit_of_measurement"] = PROFILE_SLIDER_UNITS[name]
             to_replace[name] = ProfileSlider(config)
 
-        basic_schema: dict[vol.Marker, Any] = {}
-        advanced_schema: dict[vol.Marker, Any] = {}
+        fields: dict[str, tuple[vol.Marker, Any]] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
             key: vol.Marker
-            if name in (CONF_LIGHTS, CONF_DAYLIGHT_FACADES) or name in optional_fields:
+            if name in (CONF_LIGHTS, CONF_DAYLIGHT_FACADES) or name in OPTIONAL_FIELDS:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}
@@ -299,20 +328,22 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 key = vol.Optional(name, description=description)
             else:
                 key = vol.Required(name, default=current)
-            schema = basic_schema if name in BASIC_OPTIONS else advanced_schema
-            schema[key] = to_replace.get(name, validation)
+            fields[name] = (key, to_replace.get(name, validation))
 
-        full_schema = {
-            **basic_schema,
-            vol.Required(ADVANCED_OPTIONS_SECTION): data_entry_flow.section(
-                vol.Schema(advanced_schema),
+        full_schema = dict(
+            field for name, field in fields.items() if name in BASIC_OPTIONS
+        )
+        sections = {
+            vol.Optional(group, default=dict): data_entry_flow.section(
+                vol.Schema(dict(fields[name] for name in names)),
                 data_entry_flow.SectionConfig(collapsed=True),
-            ),
+            )
+            for group, names in OPTION_SECTIONS.items()
         }
 
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(full_schema),
+            data_schema=vol.Schema({**full_schema, **sections}),
             errors=errors,
             description_placeholders=OPTIONS_FLOW_DESCRIPTION_PLACEHOLDERS,
         )

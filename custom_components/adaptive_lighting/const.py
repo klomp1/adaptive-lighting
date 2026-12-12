@@ -372,6 +372,21 @@ DOCS[CONF_DAYLIGHT_REDUCTION] = (
     "Used by the simple model when a weather entity is selected."
 )
 
+CONF_AMBIENT_PRESET = "ambient_preset"
+DEFAULT_AMBIENT_PRESET = "custom"
+PRESET_OPTIONS = [
+    DEFAULT_AMBIENT_PRESET,
+    "balanced",
+    "daylight",
+    "rhythm",
+    "strong_sun",
+    "weather",
+]
+DOCS[CONF_AMBIENT_PRESET] = (
+    "Choose a starting point for Virtual daylight. A new preset replaces the "
+    "ambient weights and tuning. Custom keeps the current settings. Explicit "
+    "YAML or action values override the preset, including zero."
+)
 CONF_DAYLIGHT_MODE = "daylight_mode"
 CONF_DAYLIGHT_FACADES = "daylight_facades"
 CONF_DAYLIGHT_WINDOW_NORTH = "daylight_window_north"
@@ -575,6 +590,12 @@ DOCS_APPLY = {
 
 # Basic options shown at top level in options flow (not in collapsed section)
 BASIC_OPTIONS: set[str] = {
+    CONF_AMBIENT_PRESET,
+    CONF_DAYLIGHT_APPLY_TO_PROFILE,
+    CONF_AMBIENT_BASE_BRIGHTNESS,
+    CONF_AMBIENT_RANGE,
+    CONF_AMBIENT_BASE_COLOR_TEMP,
+    CONF_AMBIENT_COLOR_RANGE,
     CONF_WEATHER_ENTITY,
     CONF_DAYLIGHT_REDUCTION,
     CONF_DAYLIGHT_MODE,
@@ -713,6 +734,17 @@ VALID_WEATHER_ENTITY = vol.Any(NONE_STR, cv.entity_domain("weather"))
 
 
 DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
+    (
+        CONF_AMBIENT_PRESET,
+        DEFAULT_AMBIENT_PRESET,
+        selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=PRESET_OPTIONS,
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key=CONF_AMBIENT_PRESET,
+            ),
+        ),
+    ),
     (CONF_WEATHER_ENTITY, NONE_STR, VALID_WEATHER_ENTITY),
     (CONF_DAYLIGHT_REDUCTION, 30, int_between(0, 100)),
     (
@@ -915,6 +947,56 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     (CONF_INCLUDE_CONFIG_IN_ATTRIBUTES, DEFAULT_INCLUDE_CONFIG_IN_ATTRIBUTES, bool),
     (CONF_EXPAND_LIGHT_GROUPS, DEFAULT_EXPAND_LIGHT_GROUPS, bool),
 ]
+
+
+def _weight_fields(*signals: str) -> tuple[str, ...]:
+    """Keep brightness and color weights for each input next to one another."""
+    return tuple(
+        keys[signal]
+        for signal in signals
+        for keys in (AMBIENT_WEIGHT_KEYS, AMBIENT_COLOR_WEIGHT_KEYS)
+    )
+
+
+def _option_sections() -> dict[str, tuple[str, ...]]:
+    """Share the form layout with the translation generator."""
+    sections = {
+        "virtual_daylight": (
+            CONF_DAYLIGHT_FACADES,
+            CONF_AMBIENT_LUX_REFERENCE,
+            CONF_AMBIENT_LUX_SMOOTHING,
+            CONF_AMBIENT_LUX_HYSTERESIS,
+            *_weight_fields("lux"),
+        ),
+        "sun_weather": (
+            CONF_DAYLIGHT_WEATHER_CURVE,
+            *_weight_fields(
+                "sun",
+                "cloud",
+                "fog",
+                "precipitation",
+                "uv",
+                "elevation",
+                "sunrise",
+                "sunset",
+                "twilight",
+            ),
+        ),
+        "window_exposure": _weight_fields("north", "east", "south", "west"),
+        "time_of_day": _weight_fields("morning", "midday", "evening"),
+    }
+    assigned = BASIC_OPTIONS.union(*sections.values())
+    sections["windows_model"] = tuple(
+        key for key, _, _ in DAYLIGHT_VALIDATION_TUPLES if key not in assigned
+    )
+    assigned.update(sections["windows_model"])
+    sections["advanced"] = tuple(
+        key for key, _, _ in VALIDATION_TUPLES if key not in assigned
+    )
+    return sections
+
+
+OPTION_SECTIONS = _option_sections()
 
 
 def timedelta_as_int(value: timedelta) -> float:

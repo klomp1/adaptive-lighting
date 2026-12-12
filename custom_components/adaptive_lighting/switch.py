@@ -135,6 +135,7 @@ from .const import (
     CONF_AMBIENT_LUX_HYSTERESIS,
     CONF_AMBIENT_LUX_REFERENCE,
     CONF_AMBIENT_LUX_SMOOTHING,
+    CONF_AMBIENT_PRESET,
     CONF_AMBIENT_RANGE,
     CONF_AUTORESET_CONTROL,
     CONF_BRIGHTNESS_MODE,
@@ -239,6 +240,7 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
+from .presets import expand_preset
 from .virtual_daylight import VirtualDaylight, estimate_daylight
 from .window_daylight import (
     WeatherWeights,
@@ -304,6 +306,7 @@ _AMBIENT_OPTIONS = {
     CONF_AMBIENT_LUX_HYSTERESIS,
     CONF_AMBIENT_LUX_REFERENCE,
     CONF_AMBIENT_LUX_SMOOTHING,
+    CONF_AMBIENT_PRESET,
     CONF_AMBIENT_RANGE,
     *AMBIENT_WEIGHT_KEYS.values(),
     *AMBIENT_COLOR_WEIGHT_KEYS.values(),
@@ -752,7 +755,9 @@ def validate(
             for key, value in service_data.items()
             if key not in (CONF_USE_DEFAULTS, ATTR_ENTITY_ID)
         }
-        data.update(changed_settings)
+        # Only an explicit selection loads a preset. Later partial actions keep
+        # every tuned value, even an explicit zero that disables a signal.
+        data.update(expand_preset(changed_settings))
     data = {key: replace_none_str(value) for key, value in data.items()}
     for key, (validate_value, _) in EXTRA_VALIDATION.items():
         value = data.get(key)

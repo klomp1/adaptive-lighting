@@ -80,6 +80,19 @@ change_switch_settings:
           - current
           - configuration
           - factory
+    ambient_preset:
+      description: Choose a starting point for Virtual daylight. A new preset replaces the ambient weights and tuning. Custom keeps the current settings. Explicit YAML or action values override the preset, including zero.
+      required: false
+      selector:
+        select:
+          options:
+          - custom
+          - balanced
+          - daylight
+          - rhythm
+          - strong_sun
+          - weather
+          translation_key: ambient_preset
     weather_entity:
       description: Simple and Windows require a weather entity. Ambient and Virtual can use solar position and time of day without one. Virtual assumes clear skies for the lux estimate when weather data is missing.
       required: false

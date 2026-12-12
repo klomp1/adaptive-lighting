@@ -5,7 +5,6 @@ import sys
 from copy import deepcopy
 from pathlib import Path
 
-import homeassistant.helpers.config_validation as cv
 import yaml
 
 sys.path.append(str(Path(__file__).parent.parent))
@@ -20,41 +19,65 @@ with strings_fname.open() as f:
     strings = json.load(f)
 
 
-def _partition_options(values):
-    """Partition option translations into basic and advanced dictionaries."""
-    basic = {
-        key: values[key]
-        for key, _, _ in const.VALIDATION_TUPLES
-        if key in const.BASIC_OPTIONS and key in values
-    }
-    advanced = {
-        key: values[key]
-        for key, _, _ in const.VALIDATION_TUPLES
-        if key not in const.BASIC_OPTIONS and key in values
-    }
-    return basic, advanced
+def _group_options(step):
+    """Move translated fields into the same sections as the live options form."""
+    old = step.get("sections", {})
+    sections = {}
+    for section in const.OPTION_SECTIONS:
+        if section in old:
+            sections[section] = {
+                key: value
+                for key, value in old[section].items()
+                if key not in ("data", "data_description")
+            }
 
-
-def _migrate_translation_options(step):
-    """Move translated advanced options under the advanced section."""
-    sections = step.setdefault("sections", {})
-    advanced = sections.setdefault("advanced", {})
     for key in ("data", "data_description"):
-        values = {**advanced.get(key, {}), **step.get(key, {})}
-        step[key], advanced[key] = _partition_options(values)
+        values = {k: v for group in old.values() for k, v in group.get(key, {}).items()}
+        values.update(step.get(key, {}))
+        step[key] = {
+            k: values[k]
+            for k, _, _ in const.VALIDATION_TUPLES
+            if k in const.BASIC_OPTIONS and k in values
+        }
+        for section, names in const.OPTION_SECTIONS.items():
+            fields = {name: values[name] for name in names if name in values}
+            if fields or section in sections:
+                sections.setdefault(section, {})[key] = fields
+    step["sections"] = sections
 
 
 # Set "options"
-data = {}
-data_description = {}
-for k, _, typ in const.VALIDATION_TUPLES:
-    desc = const.DOCS[k]
-    if len(desc) > 40 and typ not in (bool, cv.entity_ids):
-        data[k] = k
-        data_description[k] = desc
-    else:
-        data[k] = f"{k}: {desc}"
+data_description = {k: const.DOCS[k] for k, _, _ in const.VALIDATION_TUPLES}
+data_description[const.CONF_AMBIENT_PRESET] = (
+    "Saving a different preset loads Virtual daylight settings and replaces the weights. "
+    "Your changes on this form and later adjustments take precedence. "
+    "Custom keeps the current settings."
+)
 field_labels = {
+    const.CONF_ZWAVE_MULTICAST: "Z-Wave multicast",
+    const.CONF_PREFER_RGB_COLOR: "Prefer RGB color",
+    const.CONF_USE_XY_FOR_COLOR_TEMP: "Use XY for color temperature",
+    const.CONF_SLEEP_RGB_COLOR: "Sleep RGB color",
+    const.CONF_SLEEP_RGB_OR_COLOR_TEMP: "Sleep color mode",
+    const.CONF_DETECT_NON_HA_CHANGES: "Detect changes outside Home Assistant",
+    const.CONF_AUTORESET_CONTROL: "Reset manual control after (seconds)",
+    const.CONF_COLOR_TEMP_MODE: "Color temperature curve",
+    const.CONF_COLOR_TEMP_MODE_TIME_DARK: "Color temperature transition at night (seconds)",
+    const.CONF_COLOR_TEMP_MODE_TIME_LIGHT: "Color temperature transition by day (seconds)",
+    const.CONF_BRIGHTNESS_MODE_TIME_DARK: "Brightness transition at night (seconds)",
+    const.CONF_BRIGHTNESS_MODE_TIME_LIGHT: "Brightness transition by day (seconds)",
+    const.CONF_AMBIENT_PRESET: "Daylight preset",
+    const.CONF_ENTITY_ID: "Adaptive Lighting switch",
+    const.CONF_USE_DEFAULTS: "Base settings",
+    const.CONF_LIGHTS: "Lights",
+    const.CONF_INTERVAL: "Update interval (seconds)",
+    const.CONF_TRANSITION: "Transition time (seconds)",
+    const.CONF_MIN_BRIGHTNESS: "Minimum brightness (%)",
+    const.CONF_MAX_BRIGHTNESS: "Maximum brightness (%)",
+    const.CONF_MIN_COLOR_TEMP: "Minimum color temperature (K)",
+    const.CONF_MAX_COLOR_TEMP: "Maximum color temperature (K)",
+    const.CONF_SLEEP_BRIGHTNESS: "Sleep brightness (%)",
+    const.CONF_SLEEP_COLOR_TEMP: "Sleep color temperature (K)",
     const.CONF_WEATHER_ENTITY: "Weather source",
     const.CONF_DAYLIGHT_REDUCTION: "Maximum daylight reduction",
     const.CONF_DAYLIGHT_MODE: "Daylight model (ALC)",
@@ -111,38 +134,39 @@ for channel, weight_keys in (
     for signal, key in weight_keys.items():
         model = "Virtual" if signal == "lux" else "Ambient"
         field_labels[key] = f"{model} · {channel} · {ambient_labels[signal]}"
-data.update(field_labels)
-basic_data, advanced_data = _partition_options(data)
-basic_descriptions, advanced_descriptions = _partition_options(data_description)
+
+
+def _label(key):
+    """Show readable labels in the options form and action editor."""
+    return field_labels.get(key, key.replace("_", " ").capitalize())
+
+
 options_step = strings["options"]["step"]["init"]
-options_step["data"] = basic_data
-options_step["data_description"] = basic_descriptions
-options_step["sections"] = {
-    "advanced": {
-        "name": "Advanced settings",
-        "description": "Additional settings for fine-tuning Adaptive Lighting.",
-        "data": advanced_data,
-        "data_description": advanced_descriptions,
-    },
-}
+options_step["data"] = {key: _label(key) for key in data_description}
+options_step["data_description"] = data_description
+_group_options(options_step)
 
 # Set "services"
 services_filename = Path("custom_components") / "adaptive_lighting" / "services.yaml"
 with open(services_filename) as f:  # noqa: PTH123
     services = yaml.safe_load(f)
-services_json = {}
-for service_name, dct in services.items():
+services_json = strings["services"]
+for service_name in (
+    const.SERVICE_APPLY,
+    const.SERVICE_SET_MANUAL_CONTROL,
+    const.SERVICE_CHANGE_SWITCH_SETTINGS,
+):
+    dct = services[service_name]
     services_json[service_name] = {
-        "name": service_name,
+        "name": _label(service_name),
         "description": dct["description"],
         "fields": {},
     }
     for field_name, field in dct["fields"].items():
         services_json[service_name]["fields"][field_name] = {
             "description": field["description"],
-            "name": field_labels.get(field_name, field_name),
+            "name": _label(field_name),
         }
-strings["services"] = services_json
 
 # Write changes to strings.json
 with strings_fname.open("w") as f:
@@ -164,7 +188,7 @@ with en_fname.open("w") as f:
     json.dump(en, f, indent=2, ensure_ascii=False)
     f.write("\n")
 
-# Keep translated labels and descriptions when moving advanced options into a section.
+# Keep translated labels and descriptions when the options form is rearranged.
 for translation_fname in translation_fnames:
     if translation_fname == en_fname:
         continue
@@ -172,7 +196,7 @@ for translation_fname in translation_fnames:
         translation = json.load(f)
     if "options" not in translation:
         continue
-    _migrate_translation_options(translation["options"]["step"]["init"])
+    _group_options(translation["options"]["step"]["init"])
     with translation_fname.open("w") as f:
         json.dump(translation, f, indent=2, ensure_ascii=False)
         f.write("\n")

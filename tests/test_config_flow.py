@@ -33,6 +33,8 @@ from homeassistant.components.adaptive_lighting.const import (
     DEFAULT_NAME,
     DOMAIN,
     NONE_STR,
+    OPTION_SECTIONS,
+    PRESET_OPTIONS,
     PROFILE_SLIDERS,
     VALIDATION_TUPLES,
 )
@@ -50,9 +52,12 @@ except ImportError:
 DEFAULT_DATA = {key: default for key, default, _ in VALIDATION_TUPLES}
 OPTIONAL_FIELDS = {key for key, default in DEFAULT_DATA.items() if default == NONE_STR}
 
-# Split DEFAULT_DATA into basic and advanced for section-based input
-BASIC_DATA = {key: value for key, value in DEFAULT_DATA.items() if key in BASIC_OPTIONS}
-BASIC_DATA.pop(CONF_WEATHER_ENTITY)  # The entity picker omits an empty selection.
+# The entity picker and optional sliders omit an empty selection.
+BASIC_DATA = {
+    key: value
+    for key, value in DEFAULT_DATA.items()
+    if key in BASIC_OPTIONS and key not in OPTIONAL_FIELDS
+}
 ADVANCED_DATA = {
     key: value
     for key, value in DEFAULT_DATA.items()
@@ -74,6 +79,17 @@ def _advanced_section(result) -> section:
     advanced = result["data_schema"].schema["advanced"]
     assert isinstance(advanced, section)
     return advanced
+
+
+def _grouped(values):
+    """Submit fields under their UI sections, leaving basic controls at the top."""
+    return {
+        **{k: v for k, v in values.items() if k in BASIC_OPTIONS},
+        **{
+            name: {key: values[key] for key in keys if key in values}
+            for name, keys in OPTION_SECTIONS.items()
+        },
+    }
 
 
 async def test_flow_manual_configuration(hass):
@@ -127,7 +143,7 @@ async def test_options(hass):
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "init"
 
-    # Build input with advanced options nested in "advanced" section
+    # Build a complete settings form with changes across several sections.
     advanced_data = ADVANCED_DATA.copy()
     advanced_data["brightness_tolerance"] = 4
     advanced_data["manual_brightness_threshold"] = 6
@@ -141,10 +157,7 @@ async def test_options(hass):
     advanced_data[CONF_SUNRISE_TIME] = NONE_STR
     advanced_data[CONF_SUNSET_TIME] = NONE_STR
     basic_data = {**BASIC_DATA, "min_brightness": 12}
-    user_input = {
-        **basic_data,
-        "advanced": advanced_data,
-    }
+    user_input = _grouped({**basic_data, **advanced_data})
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         user_input=user_input,
@@ -158,7 +171,7 @@ async def test_options(hass):
 
     assert isinstance(result["data"]["brightness_tolerance"], int)
     assert isinstance(result["data"]["manual_brightness_threshold"], int)
-    assert "advanced" not in result["data"]
+    assert not set(OPTION_SECTIONS).intersection(result["data"])
 
     # Starting the flow again must load the saved flat options into both parts
     # of the sectioned form.
@@ -191,10 +204,7 @@ async def test_options_schema_has_each_setting_once(hass):
         _schema_defaults(advanced.schema)[CONF_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON]
         is DEFAULT_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON
     )
-    assert {key.schema for key in schema if key.schema != "advanced"} == BASIC_OPTIONS
-    assert {key.schema for key in advanced.schema.schema} == set(
-        DEFAULT_DATA,
-    ) - BASIC_OPTIONS
+    assert {key.schema for key in schema} == BASIC_OPTIONS | set(OPTION_SECTIONS)
     assert _schema_defaults(result["data_schema"])["interval"] == 120
     assert _schema_defaults(result["data_schema"])["min_brightness"] == 12
 
@@ -203,18 +213,20 @@ async def test_options_schema_has_each_setting_once(hass):
         custom_serializer=cv.custom_serializer,
     )
     json.dumps(serialized_schema)
-    serialized_advanced = next(
-        field for field in serialized_schema if field["name"] == "advanced"
-    )
-    assert serialized_advanced["type"] == "expandable"
-    assert serialized_advanced["expanded"] is False
-    assert {field["name"] for field in serialized_advanced["schema"]} == set(
-        DEFAULT_DATA,
-    ) - BASIC_OPTIONS
-    fields = {
-        field["name"]: field
-        for field in [*serialized_schema, *serialized_advanced["schema"]]
-    }
+    all_fields = []
+    for field in serialized_schema:
+        if field["name"] in BASIC_OPTIONS:
+            all_fields.append(field)
+            continue
+        assert field["type"] == "expandable"
+        assert field["expanded"] is False
+        assert [item["name"] for item in field["schema"]] == list(
+            OPTION_SECTIONS[field["name"]],
+        )
+        all_fields.extend(field["schema"])
+    fields = {field["name"]: field for field in all_fields}
+    assert len(fields) == len(all_fields) == len(DEFAULT_DATA)
+    assert fields["ambient_preset"]["selector"]["select"]["options"] == PRESET_OPTIONS
     for name in DEFAULT_DATA:
         is_optional = name in OPTIONAL_FIELDS | {CONF_LIGHTS, CONF_DAYLIGHT_FACADES}
         assert fields[name]["required"] is not is_optional
@@ -324,12 +336,12 @@ async def test_options_interval_minimum(hass):
     with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             result["flow_id"],
-            user_input={CONF_INTERVAL: 0, "advanced": ADVANCED_DATA},
+            user_input=_grouped({CONF_INTERVAL: 0, **ADVANCED_DATA}),
         )
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        user_input={CONF_INTERVAL: 1, "advanced": ADVANCED_DATA},
+        user_input=_grouped({CONF_INTERVAL: 1, **ADVANCED_DATA}),
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_INTERVAL] == 1
@@ -355,10 +367,7 @@ async def test_incorrect_options(hass, lights):
     advanced_data[CONF_SUNRISE_TIME] = "yolo"
     advanced_data[CONF_SUNSET_TIME] = "yolo"
     basic_data = {**BASIC_DATA, "min_brightness": 12, "lights": lights}
-    user_input = {
-        **basic_data,
-        "advanced": advanced_data,
-    }
+    user_input = _grouped({**basic_data, **advanced_data})
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         user_input=user_input,
@@ -607,7 +616,7 @@ async def test_window_options_validate_facades_and_bounds(hass):
     flow_id = form["flow_id"]
 
     def options(**advanced):
-        return {"daylight_mode": "windows", "advanced": advanced}
+        return _grouped({"daylight_mode": "windows", **advanced})
 
     result = await hass.config_entries.options.async_configure(
         flow_id,
@@ -653,13 +662,13 @@ async def test_window_override_zero_and_clear(hass):
     form = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         form["flow_id"],
-        user_input={"advanced": {key: 0}},
+        user_input=_grouped({key: 0}),
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options[key] == 0
 
     form = await hass.config_entries.options.async_init(entry.entry_id)
-    markers = _advanced_section(form).schema.schema
+    markers = form["data_schema"].schema["windows_model"].schema.schema
     field = next(marker for marker in markers if marker.schema == key)
     assert field.description == {"suggested_value": 0}
     result = await hass.config_entries.options.async_configure(
@@ -766,7 +775,7 @@ async def test_ambient_options_round_trip(hass, mode):
         with pytest.raises(InvalidData):
             await hass.config_entries.options.async_configure(
                 form["flow_id"],
-                user_input={"daylight_mode": mode, "advanced": {key: value}},
+                user_input=_grouped({"daylight_mode": mode, key: value}),
             )
     advanced = {
         "ambient_base_brightness": 80,
@@ -790,7 +799,7 @@ async def test_ambient_options_round_trip(hass, mode):
     }
     result = await hass.config_entries.options.async_configure(
         form["flow_id"],
-        user_input={"daylight_mode": mode, "advanced": advanced},
+        user_input=_grouped({"daylight_mode": mode, **advanced}),
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options["daylight_mode"] == mode
@@ -803,7 +812,9 @@ async def test_ambient_options_round_trip(hass, mode):
     assert isinstance(entry.options["ambient_lux_hysteresis"], int)
     form = await hass.config_entries.options.async_init(entry.entry_id)
     assert _schema_defaults(form["data_schema"])["daylight_mode"] == mode
-    defaults = _schema_defaults(_advanced_section(form).schema)
+    defaults = _schema_defaults(form["data_schema"])
+    for name in OPTION_SECTIONS:
+        defaults.update(_schema_defaults(form["data_schema"].schema[name].schema))
     assert {key: defaults[key] for key in advanced} == advanced
 
 
@@ -818,12 +829,12 @@ async def test_ambient_color_base_set_and_clear(hass):
     form = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         form["flow_id"],
-        user_input={"advanced": {key: 4250, "ambient_color_fog_weight": 0.75}},
+        user_input=_grouped({key: 4250, "ambient_color_fog_weight": 0.75}),
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert isinstance(entry.options[key], int)
     form = await hass.config_entries.options.async_init(entry.entry_id)
-    marker = next(item for item in _advanced_section(form).schema.schema if item == key)
+    marker = next(item for item in form["data_schema"].schema if item == key)
     assert marker.description == {"suggested_value": 4250}
     result = await hass.config_entries.options.async_configure(
         form["flow_id"],
@@ -833,5 +844,126 @@ async def test_ambient_color_base_set_and_clear(hass):
     assert entry.options[key] == NONE_STR
     assert entry.options["ambient_color_fog_weight"] == 0.75
     form = await hass.config_entries.options.async_init(entry.entry_id)
-    marker = next(item for item in _advanced_section(form).schema.schema if item == key)
+    marker = next(item for item in form["data_schema"].schema if item == key)
     assert marker.description is None
+
+
+@pytest.mark.parametrize(
+    ("preset", "key", "expected"),
+    [
+        ("balanced", "ambient_base_brightness", 80),
+        ("daylight", "ambient_lux_weight", -1),
+        ("rhythm", "ambient_evening_weight", -1),
+        ("strong_sun", "ambient_lux_weight", 0.5),
+        ("weather", "ambient_cloud_weight", 0.25),
+    ],
+)
+async def test_preset_replaces_untouched_defaults_without_changing_installation(
+    hass,
+    preset,
+    key,
+    expected,
+):
+    """A preset-only submission preserves existing sources, limits and schedules."""
+    saved = {
+        CONF_LIGHTS: ["light.saved"],
+        CONF_WEATHER_ENTITY: "weather.local",
+        CONF_DAYLIGHT_FACADES: "90:1:85",
+        CONF_SUNRISE_TIME: "07:00",
+        "max_brightness": 65,
+        "ambient_base_color_temp": 3500,
+        "daylight_apply_to_profile": False,
+        "zwave_multicast": True,
+    }
+    hass.states.async_set("light.saved", "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_NAME: "Existing"},
+        options={**saved, "ambient_color_sunrise_weight": -0.9},
+    )
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"ambient_preset": preset},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert {name: entry.options[name] for name in saved} == saved
+    assert entry.options["ambient_preset"] == preset
+    assert entry.options["daylight_mode"] == "virtual"
+    assert entry.options["ambient_color_sunrise_weight"] == 0
+    assert entry.options[key] == expected
+    assert not set(OPTION_SECTIONS).intersection(entry.options)
+
+
+async def test_changed_preset_preserves_edits_then_stays_editable(hass):
+    """The values displayed when selecting a preset are replaced exactly once."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_NAME: "Tuned"},
+        options={
+            "ambient_cloud_weight": 0.75,
+            "ambient_color_fog_weight": 0.4,
+            "ambient_lux_weight": -1,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    async def save(**changes):
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            form["flow_id"],
+            user_input=_grouped(changes),
+        )
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+
+    await save(
+        ambient_preset="balanced",
+        ambient_cloud_weight=0.75,
+        ambient_color_fog_weight=0,
+        ambient_range=17,
+    )
+    assert entry.options["ambient_cloud_weight"] == 0
+    assert entry.options["ambient_color_fog_weight"] == 0
+    assert entry.options["ambient_lux_weight"] == 1
+    assert entry.options["ambient_range"] == 17
+    await save(ambient_lux_weight=0, ambient_color_twilight_weight=0.8)
+    await save(interval=200)
+    assert entry.options["ambient_preset"] == "balanced"
+    assert entry.options["ambient_lux_weight"] == 0
+    assert entry.options["ambient_color_twilight_weight"] == 0.8
+    await save(ambient_preset="weather")
+    assert entry.options["ambient_color_twilight_weight"] == 0
+    assert entry.options["ambient_cloud_weight"] == 0.25
+    before = dict(entry.options)
+    await save(ambient_preset="custom")
+    assert entry.options == {**before, "ambient_preset": "custom"}
+
+
+async def test_duplicate_yaml_preset_keeps_zero_overrides(hass):
+    """Default-valued overrides to a named preset survive UI duplication."""
+    entry = MockConfigEntry(
+        source=SOURCE_IMPORT,
+        domain=DOMAIN,
+        data={
+            CONF_NAME: "Source",
+            "ambient_preset": "balanced",
+            "daylight_mode": "virtual",
+            "ambient_lux_weight": 0,
+            "ambient_color_fog_weight": 0,
+        },
+    )
+    entry.add_to_hass(hass)
+    flow = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        user_input={"action": entry.entry_id},
+    )
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        user_input={CONF_NAME: "Clone"},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["options"]["ambient_preset"] == "balanced"
+    assert result["options"]["ambient_lux_weight"] == 0
+    assert result["options"]["ambient_color_fog_weight"] == 0
