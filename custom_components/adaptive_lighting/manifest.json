@@ -11,7 +11,7 @@
   "dependencies": [
     "light"
   ],
-  "documentation": "https://github.com/klomp1/adaptive-lighting/blob/feature/zwave-multicast/MULTICAST.md",
+  "documentation": "https://github.com/klomp1/adaptive-lighting/tree/feature/daylight-compensation#readme",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/klomp1/adaptive-lighting/issues",
   "requirements": [],

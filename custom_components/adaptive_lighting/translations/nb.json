@@ -22,6 +22,7 @@
         "data": {
           "weather_entity": "Værkilde",
           "daylight_reduction": "Maksimal dagslysreduksjon",
+          "daylight_mode": "Dagslysmodell",
           "lights": "Lys / Lyskilder",
           "interval": "'interval': tiden mellom oppdateringer (i sekunder)",
           "transition": "'transition': varigheten (i sekunder) på overgangen når lysene oppdateres ",
@@ -34,7 +35,8 @@
         },
         "data_description": {
           "weather_entity": "Velg værentitet for denne profilen. Et tomt felt slår av dagslyskompensasjonen.",
-          "daylight_reduction": "Hvor mye lysstyrken kan reduseres ved høy sol og klar himmel. 0 % slår av reduksjonen.",
+          "daylight_reduction": "Enkel modell. Maksimal reduksjon ved høy sol og klar himmel. Verdien 0 % slår av reduksjonen.",
+          "daylight_mode": "Velg enkel solhøydeberegning eller en modell med vindusretning, vær og filtrert lysfaktor.",
           "interval": "Frekvens til å tilpasse lys, i sekunder.",
           "transition": "Varighet på overgang når lysene  endres, i sekunder.",
           "sleep_brightness": "Lysstyrkeprosent på lysene i sove modus.",
@@ -43,6 +45,14 @@
         "sections": {
           "advanced": {
             "data": {
+              "daylight_facades": "Vindusretninger",
+              "daylight_calibration": "Kalibrering av lysbehov",
+              "daylight_response_up": "Respons når det mørkner ute",
+              "daylight_response_down": "Respons når det lysner ute",
+              "daylight_min_factor": "Laveste lysfaktor",
+              "daylight_max_factor": "Høyeste lysfaktor",
+              "daylight_fallback_factor": "Reserveverdi for lysfaktor",
+              "daylight_apply_to_profile": "Bruk lysfaktoren i profilen",
               "initial_transition": "'initial_transition': overgangen (i sekunder) når lysene skrus av eller på - eller når 'sleep_state' endres",
               "prefer_rgb_color": "'prefer_rgb_color': benytt rgb i stedet for fargetemperatur dersom det er mulig",
               "transition_until_sleep": "transition_until_sleep: Når aktivert, Adaptive lightning vil behandle sove innstillingene som minimum, bevege seg til disse verdiene etter solnedgang.",
@@ -62,6 +72,14 @@
               "include_config_in_attributes": "include_config_in_attributes: Vis alle valg som attributes på bryteren i Home Assistant når satt til `true`."
             },
             "data_description": {
+              "daylight_facades": "Vindusmodell. Skriv asimut:vekt:halvbredde for hver vindusretning, adskilt med komma. Vinklene oppgis i grader, for eksempel 180:1:90. Et tomt felt utelater vindusretningen.",
+              "daylight_calibration": "Vindusmodell. Legges til beregnet lysbehov før faktoren avgrenses.",
+              "daylight_response_up": "Vindusmodell. Hvor stor andel av avstanden opp til det nye lysbehovet som tas ved hver endring i råfaktoren.",
+              "daylight_response_down": "Vindusmodell. Hvor stor andel av avstanden ned til det nye lysbehovet som tas ved hver endring i råfaktoren.",
+              "daylight_min_factor": "Vindusmodell. Nedre grense for lysfaktoren (0–1).",
+              "daylight_max_factor": "Vindusmodell. Øvre grense for lysfaktoren (0–1).",
+              "daylight_fallback_factor": "Vindusmodell. Startverdi når både inndata og en lagret faktor mangler. Verdien avgrenses av den nedre og øvre grensen.",
+              "daylight_apply_to_profile": "Vindusmodell. Bruk lysfaktoren på profilens dagsnivå. Slå av for å la en automasjon bruke faktoren.",
               "initial_transition": "Varighet på første overgang når lysene endres fra `off` til `on` i sekunder.",
               "sleep_rgb_or_color_temp": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus.",
               "sleep_rgb_color": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")",
@@ -87,7 +105,9 @@
     },
     "error": {
       "option_error": "En eller flere valgte innstillinger er ugyldige",
-      "entity_missing": "Et utvalgt lys ble ikke funnet"
+      "entity_missing": "Et utvalgt lys ble ikke funnet",
+      "invalid_daylight_bounds": "Laveste lysfaktor må være mindre enn eller lik høyeste lysfaktor.",
+      "invalid_daylight_facades": "Skriv vindusretningene som asimut:vekt:halvbredde, adskilt med komma."
     }
   },
   "services": {
@@ -180,6 +200,42 @@
         },
         "take_over_control": {
           "description": "Skrur av Adaptive Lightning hvis en annen kilde kaller `light.turn_on` mens lysene er på og blir styrt. Merk  at dette kaller `homeassistant.update_entity` hvert eneste`interval`!"
+        },
+        "daylight_mode": {
+          "name": "Dagslysmodell",
+          "description": "Velg enkel solhøydeberegning eller en modell med vindusretning, vær og filtrert lysfaktor."
+        },
+        "daylight_facades": {
+          "name": "Vindusretninger",
+          "description": "Vindusmodell. Skriv asimut:vekt:halvbredde for hver vindusretning, adskilt med komma. Vinklene oppgis i grader, for eksempel 180:1:90. Et tomt felt utelater vindusretningen."
+        },
+        "daylight_calibration": {
+          "name": "Kalibrering av lysbehov",
+          "description": "Vindusmodell. Legges til beregnet lysbehov før faktoren avgrenses."
+        },
+        "daylight_response_up": {
+          "name": "Respons når det mørkner ute",
+          "description": "Vindusmodell. Hvor stor andel av avstanden opp til det nye lysbehovet som tas ved hver endring i råfaktoren."
+        },
+        "daylight_response_down": {
+          "name": "Respons når det lysner ute",
+          "description": "Vindusmodell. Hvor stor andel av avstanden ned til det nye lysbehovet som tas ved hver endring i råfaktoren."
+        },
+        "daylight_min_factor": {
+          "name": "Laveste lysfaktor",
+          "description": "Vindusmodell. Nedre grense for lysfaktoren (0–1)."
+        },
+        "daylight_max_factor": {
+          "name": "Høyeste lysfaktor",
+          "description": "Vindusmodell. Øvre grense for lysfaktoren (0–1)."
+        },
+        "daylight_fallback_factor": {
+          "name": "Reserveverdi for lysfaktor",
+          "description": "Vindusmodell. Startverdi når både inndata og en lagret faktor mangler. Verdien avgrenses av den nedre og øvre grensen."
+        },
+        "daylight_apply_to_profile": {
+          "name": "Bruk lysfaktoren i profilen",
+          "description": "Vindusmodell. Bruk lysfaktoren på profilens dagsnivå. Slå av for å la en automasjon bruke faktoren."
         }
       },
       "description": "Endre hvilken som helst innstilling i bryteren. Alle valg er det samme som i konfigurasjons prosessen."
@@ -223,6 +279,14 @@
         }
       },
       "description": "Marker om et lys er 'manually controlled'"
+    }
+  },
+  "selector": {
+    "daylight_mode": {
+      "options": {
+        "simple": "Solhøyde og vær",
+        "windows": "Sol, vær og vindusretning"
+      }
     }
   }
 }

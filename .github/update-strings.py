@@ -56,6 +56,19 @@ for k, _, typ in const.VALIDATION_TUPLES:
         data[k] = f"{k}: {desc}"
 data[const.CONF_WEATHER_ENTITY] = "Weather source"
 data[const.CONF_DAYLIGHT_REDUCTION] = "Maximum daylight reduction"
+data.update(
+    {
+        const.CONF_DAYLIGHT_MODE: "Daylight model",
+        const.CONF_DAYLIGHT_FACADES: "Window directions",
+        const.CONF_DAYLIGHT_CALIBRATION: "Lighting demand offset",
+        const.CONF_DAYLIGHT_RESPONSE_UP: "Response when it gets darker",
+        const.CONF_DAYLIGHT_RESPONSE_DOWN: "Response when it gets brighter",
+        const.CONF_DAYLIGHT_MIN_FACTOR: "Minimum daylight factor",
+        const.CONF_DAYLIGHT_MAX_FACTOR: "Maximum daylight factor",
+        const.CONF_DAYLIGHT_FALLBACK_FACTOR: "Fallback daylight factor",
+        const.CONF_DAYLIGHT_APPLY_TO_PROFILE: "Apply daylight factor to profile",
+    },
+)
 basic_data, advanced_data = _partition_options(data)
 basic_descriptions, advanced_descriptions = _partition_options(data_description)
 options_step = strings["options"]["step"]["init"]
@@ -101,6 +114,8 @@ en["config"]["step"]["user"] = strings["config"]["step"]["user"]
 en["options"]["step"]["init"] = deepcopy(options_step)
 en["services"] = services_json
 en["entity"] = strings["entity"]
+en["selector"] = strings["selector"]
+en["options"]["error"] = strings["options"]["error"]
 
 with en_fname.open("w") as f:
     json.dump(en, f, indent=2, ensure_ascii=False)

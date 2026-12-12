@@ -87,7 +87,7 @@ change_switch_settings:
         entity:
           domain: weather
     daylight_reduction:
-      description: Maximum daytime brightness reduction in strong, clear daylight (0-100%). Only applies when a weather entity is selected.
+      description: Maximum daytime brightness reduction in strong, clear daylight (0-100%). Used by the simple model when a weather entity is selected.
       required: false
       selector:
         number:
@@ -96,6 +96,82 @@ change_switch_settings:
           step: 1
           mode: slider
           unit_of_measurement: '%'
+    daylight_mode:
+      description: Choose simple solar elevation or window orientation, weather and a filtered daylight factor.
+      required: false
+      selector:
+        select:
+          options:
+          - simple
+          - windows
+          translation_key: daylight_mode
+    daylight_facades:
+      description: Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.
+      required: false
+      selector:
+        text: null
+      example: 180:1:90
+    daylight_calibration:
+      description: Windows model. Add this offset to lighting demand before applying the factor limits.
+      required: false
+      selector:
+        number:
+          min: -0.15
+          max: 0.15
+          step: 0.01
+          mode: slider
+    daylight_response_up:
+      description: Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    daylight_response_down:
+      description: Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    daylight_min_factor:
+      description: Windows model. Lowest allowed daylight factor (0-1).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_max_factor:
+      description: Windows model. Highest allowed daylight factor (0-1).
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_fallback_factor:
+      description: Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.01
+          mode: slider
+    daylight_apply_to_profile:
+      description: Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.
+      required: false
+      selector:
+        boolean: null
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false

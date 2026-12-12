@@ -375,6 +375,7 @@ class SunLightSettings:
     use_xy_for_color_temp: bool = False
     daylight_factor: Callable[[], float] | None = None
     daylight_reduction: int = 0
+    daylight_endpoint_factor: Callable[[], float] | None = None
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -393,12 +394,16 @@ class SunLightSettings:
             timezone=self.timezone,
         )
 
-    def _brightness_pct_default(self, dt: datetime.datetime) -> float:
+    def _brightness_pct_default(
+        self,
+        dt: datetime.datetime,
+        day_brightness: int,
+    ) -> float:
         """Calculate the brightness percentage using the default method."""
         sun_position = self.sun.sun_position(dt)
         if sun_position > 0:
-            return self.max_brightness
-        delta_brightness = self.max_brightness - self.min_brightness
+            return day_brightness
+        delta_brightness = day_brightness - self.min_brightness
         return (delta_brightness * (1 + sun_position)) + self.min_brightness
 
     @staticmethod
@@ -483,9 +488,16 @@ class SunLightSettings:
         """Calculate the brightness in %."""
         if is_sleep:
             return self.sleep_brightness
+        day_brightness = self.max_brightness
+        if self.daylight_endpoint_factor is not None:
+            # Preserve fixed and inverted ranges, including profiles with a daytime floor.
+            day_brightness = max(
+                min(self.min_brightness, self.max_brightness),
+                round(self.max_brightness * self.daylight_endpoint_factor()),
+            )
         assert self.brightness_mode in ("default", "linear", "tanh")
         if self.brightness_mode == "default":
-            brightness = self._brightness_pct_default(dt)
+            brightness = self._brightness_pct_default(dt, day_brightness)
         else:
             event, ts_event = self.sun.closest_event(dt)
             brightness = self._sun_event_ramp(
@@ -495,7 +507,7 @@ class SunLightSettings:
                 self.brightness_mode_time_dark.total_seconds(),
                 self.brightness_mode_time_light.total_seconds(),
                 self.min_brightness,
-                self.max_brightness,
+                day_brightness,
             )
         if self.daylight_factor is None or self.daylight_reduction == 0:
             return brightness

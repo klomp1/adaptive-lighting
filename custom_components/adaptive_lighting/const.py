@@ -1,5 +1,6 @@
 """Constants for the Adaptive Lighting integration."""
 
+import math
 from datetime import timedelta
 from enum import Enum
 from typing import Any
@@ -9,6 +10,8 @@ import voluptuous as vol
 from homeassistant.components.light import VALID_TRANSITION
 from homeassistant.const import CONF_ENTITY_ID
 from homeassistant.helpers import selector
+
+from .window_daylight import parse_facades
 
 ICON_MAIN = "mdi:theme-light-dark"
 ICON_BRIGHTNESS = "mdi:brightness-4"
@@ -345,8 +348,33 @@ DOCS[CONF_WEATHER_ENTITY] = (
 CONF_DAYLIGHT_REDUCTION = "daylight_reduction"
 DOCS[CONF_DAYLIGHT_REDUCTION] = (
     "Maximum daytime brightness reduction in strong, clear daylight (0-100%). "
-    "Only applies when a weather entity is selected."
+    "Used by the simple model when a weather entity is selected."
 )
+
+CONF_DAYLIGHT_MODE = "daylight_mode"
+CONF_DAYLIGHT_FACADES = "daylight_facades"
+CONF_DAYLIGHT_CALIBRATION = "daylight_calibration"
+CONF_DAYLIGHT_RESPONSE_UP = "daylight_response_up"
+CONF_DAYLIGHT_RESPONSE_DOWN = "daylight_response_down"
+CONF_DAYLIGHT_MIN_FACTOR = "daylight_min_factor"
+CONF_DAYLIGHT_MAX_FACTOR = "daylight_max_factor"
+CONF_DAYLIGHT_FALLBACK_FACTOR = "daylight_fallback_factor"
+CONF_DAYLIGHT_APPLY_TO_PROFILE = "daylight_apply_to_profile"
+
+DOCS.update(
+    {
+        CONF_DAYLIGHT_MODE: "Choose simple solar elevation or window orientation, weather and a filtered daylight factor.",
+        CONF_DAYLIGHT_FACADES: "Windows model. Enter comma-separated azimuth:weight:half-width entries in degrees, e.g. 180:1:90. Leave empty to omit window direction.",
+        CONF_DAYLIGHT_CALIBRATION: "Windows model. Add this offset to lighting demand before applying the factor limits.",
+        CONF_DAYLIGHT_RESPONSE_UP: "Windows model. Percentage of the distance towards a higher lighting demand applied per change in the raw factor.",
+        CONF_DAYLIGHT_RESPONSE_DOWN: "Windows model. Percentage of the distance towards a lower lighting demand applied per change in the raw factor.",
+        CONF_DAYLIGHT_MIN_FACTOR: "Windows model. Lowest allowed daylight factor (0-1).",
+        CONF_DAYLIGHT_MAX_FACTOR: "Windows model. Highest allowed daylight factor (0-1).",
+        CONF_DAYLIGHT_FALLBACK_FACTOR: "Windows model. Starting daylight factor when input and a saved factor are unavailable. The configured factor limits still apply.",
+        CONF_DAYLIGHT_APPLY_TO_PROFILE: "Windows model. Apply the factor to this profile's daytime brightness. Turn off to expose the factor for an automation.",
+    },
+)
+
 
 CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST = "zwave_multicast", False
 DOCS[CONF_ZWAVE_MULTICAST] = (
@@ -433,6 +461,7 @@ DOCS_APPLY = {
 BASIC_OPTIONS: set[str] = {
     CONF_WEATHER_ENTITY,
     CONF_DAYLIGHT_REDUCTION,
+    CONF_DAYLIGHT_MODE,
     CONF_LIGHTS,
     CONF_MIN_BRIGHTNESS,
     CONF_MAX_BRIGHTNESS,
@@ -450,12 +479,99 @@ def int_between(min_int: int, max_int: int) -> vol.All:
     return vol.All(vol.Coerce(int), vol.Range(min=min_int, max=max_int))
 
 
+def validate_daylight_bounds(profile: dict[str, Any]) -> dict[str, Any]:
+    """Validate the effective pair, including settings retained by a partial update."""
+    if profile[CONF_DAYLIGHT_MIN_FACTOR] > profile[CONF_DAYLIGHT_MAX_FACTOR]:
+        msg = "Minimum daylight factor exceeds the maximum"
+        raise vol.Invalid(msg, path=[CONF_DAYLIGHT_MIN_FACTOR])
+    return profile
+
+
+def validate_facade_spec(value: str) -> str:
+    """Validate window directions and keep the original string in storage."""
+    try:
+        parse_facades(value)
+    except ValueError as err:
+        raise vol.Invalid(str(err)) from err
+    return value.strip()
+
+
+def _finite_number(value: float | str) -> float:
+    """Accept finite numeric settings."""
+    if isinstance(value, bool):
+        msg = "Expected a number"
+        raise vol.Invalid(msg)
+    try:
+        number = float(value)
+    except (ValueError, TypeError, OverflowError) as err:
+        msg = "Expected a number"
+        raise vol.Invalid(msg) from err
+    if not math.isfinite(number):
+        msg = "Expected a finite number"
+        raise vol.Invalid(msg)
+    return number
+
+
+def _whole_number(value: float) -> int:
+    """Require a whole percentage before converting it to an integer."""
+    if not value.is_integer():
+        msg = "Expected a whole percentage"
+        raise vol.Invalid(msg)
+    return int(value)
+
+
+DAYLIGHT_SLIDERS = {
+    CONF_DAYLIGHT_CALIBRATION: (-0.15, 0.15, 0.01),
+    CONF_DAYLIGHT_RESPONSE_UP: (0, 100, 1),
+    CONF_DAYLIGHT_RESPONSE_DOWN: (0, 100, 1),
+    CONF_DAYLIGHT_MIN_FACTOR: (0, 1, 0.01),
+    CONF_DAYLIGHT_MAX_FACTOR: (0, 1, 0.01),
+    CONF_DAYLIGHT_FALLBACK_FACTOR: (0, 1, 0.01),
+}
+
+_DAYLIGHT_VALIDATORS = {
+    name: vol.All(
+        _finite_number,
+        vol.Range(min=low, max=high),
+        _whole_number if step == 1 else float,
+    )
+    for name, (low, high, step) in DAYLIGHT_SLIDERS.items()
+}
+
+
 VALID_WEATHER_ENTITY = vol.Any(NONE_STR, cv.entity_domain("weather"))
 
 
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     (CONF_WEATHER_ENTITY, NONE_STR, VALID_WEATHER_ENTITY),
     (CONF_DAYLIGHT_REDUCTION, 30, int_between(0, 100)),
+    (
+        CONF_DAYLIGHT_MODE,
+        "simple",
+        selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=["simple", "windows"],
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key=CONF_DAYLIGHT_MODE,
+            ),
+        ),
+    ),
+    (CONF_DAYLIGHT_FACADES, "", validate_facade_spec),
+    (CONF_DAYLIGHT_CALIBRATION, 0.0, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_CALIBRATION]),
+    (CONF_DAYLIGHT_RESPONSE_UP, 30, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_RESPONSE_UP]),
+    (
+        CONF_DAYLIGHT_RESPONSE_DOWN,
+        14,
+        _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_RESPONSE_DOWN],
+    ),
+    (CONF_DAYLIGHT_MIN_FACTOR, 0.70, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_MIN_FACTOR]),
+    (CONF_DAYLIGHT_MAX_FACTOR, 1.0, _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_MAX_FACTOR]),
+    (
+        CONF_DAYLIGHT_FALLBACK_FACTOR,
+        0.85,
+        _DAYLIGHT_VALIDATORS[CONF_DAYLIGHT_FALLBACK_FACTOR],
+    ),
+    (CONF_DAYLIGHT_APPLY_TO_PROFILE, True, cv.boolean),
     (CONF_LIGHTS, DEFAULT_LIGHTS, cv.entity_ids),  # type: ignore[arg-type]
     (
         CONF_INTERVAL,
@@ -607,6 +723,8 @@ def validate_interval(value: Any, *, fallback_to_default: bool = False) -> timed
 # these validators cannot be serialized but can be serialized when coerced by coerce.
 EXTRA_VALIDATION: dict[str, tuple[Any, Any]] = {
     CONF_WEATHER_ENTITY: (VALID_WEATHER_ENTITY, str),
+    CONF_DAYLIGHT_FACADES: (validate_facade_spec, str),
+    **{name: (check, None) for name, check in _DAYLIGHT_VALIDATORS.items()},
     CONF_INTERVAL: (validate_interval, timedelta_as_int),
     CONF_SUNRISE_OFFSET: (cv.time_period, timedelta_as_int),
     CONF_SUNRISE_TIME: (cv.time, str),

@@ -14,6 +14,7 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_COLOR_TEMP_MODE,
     CONF_COLOR_TEMP_MODE_TIME_DARK,
     CONF_COLOR_TEMP_MODE_TIME_LIGHT,
+    CONF_DAYLIGHT_FACADES,
     CONF_DETECT_COLOR_MODE_CHANGES,
     CONF_EXPAND_LIGHT_GROUPS,
     CONF_INITIAL_TRANSITION,
@@ -202,12 +203,25 @@ async def test_options_schema_has_each_setting_once(hass):
         for field in [*serialized_schema, *serialized_advanced["schema"]]
     }
     for name in DEFAULT_DATA:
-        is_optional = name in OPTIONAL_FIELDS | {CONF_LIGHTS}
+        is_optional = name in OPTIONAL_FIELDS | {CONF_LIGHTS, CONF_DAYLIGHT_FACADES}
         assert fields[name]["required"] is not is_optional
         assert ("default" in fields[name]) is not is_optional
     assert CONF_WEATHER_ENTITY in OPTIONAL_FIELDS
     assert fields[CONF_WEATHER_ENTITY]["selector"]["entity"]["domain"] == ["weather"]
     assert fields["daylight_reduction"]["selector"]["number"]["mode"] == "slider"
+    assert fields["daylight_mode"]["selector"]["select"]["options"] == [
+        "simple",
+        "windows",
+    ]
+    for name, default in (("daylight_response_up", 30), ("daylight_response_down", 14)):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            0,
+            100,
+            1,
+        )
+        assert fields[name]["default"] == default
     assert fields["min_brightness"]["default"] == 12
     assert fields["min_brightness"]["valueMin"] == 1
     assert fields["min_brightness"]["valueMax"] == 100
@@ -508,3 +522,49 @@ async def test_menu_duplicate_instance(hass, interval):
         CONF_INTERVAL: interval or DEFAULT_INTERVAL,
     }
     assert entry.options[CONF_INTERVAL] == interval
+
+
+async def test_window_options_validate_facades_and_bounds(hass):
+    """Validate the window model in the options editor and permit clearing directions."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_NAME: "windows"})
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    flow_id = form["flow_id"]
+
+    def options(**advanced):
+        return {"daylight_mode": "windows", "advanced": advanced}
+
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(daylight_facades="west"),
+    )
+    assert result["errors"] == {"daylight_facades": "invalid_daylight_facades"}
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(
+            daylight_facades="270:1:85",
+            daylight_min_factor=0.95,
+            daylight_max_factor=0.75,
+        ),
+    )
+    assert result["errors"] == {"daylight_min_factor": "invalid_daylight_bounds"}
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(
+            daylight_facades="270:1:85",
+            daylight_min_factor=0.6,
+            daylight_max_factor=0.8,
+            daylight_calibration=-0.12,
+        ),
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["daylight_mode"] == "windows"
+    assert entry.options["daylight_facades"] == "270:1:85"
+    assert entry.options["daylight_calibration"] == -0.12
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input=options(),
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["daylight_facades"] == ""

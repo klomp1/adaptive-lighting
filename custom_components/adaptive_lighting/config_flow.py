@@ -17,14 +17,18 @@ from homeassistant.helpers.selector import (
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_DAYLIGHT_FACADES,
+    CONF_DAYLIGHT_MIN_FACTOR,
     CONF_DAYLIGHT_REDUCTION,
     CONF_INTERVAL,
     CONF_LIGHTS,
     CONF_WEATHER_ENTITY,
+    DAYLIGHT_SLIDERS,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
     VALIDATION_TUPLES,
+    validate_daylight_bounds,
     validate_interval,
 )
 from .switch import validate
@@ -138,7 +142,15 @@ def validate_options(user_input: dict[str, Any], errors: dict[str, str]) -> None
                 _validate(value)
         except vol.Invalid:
             _LOGGER.exception("Configuration option %s=%s is incorrect", key, value)
-            errors["base"] = "option_error"
+            if key == CONF_DAYLIGHT_FACADES:
+                errors[key] = "invalid_daylight_facades"
+            else:
+                errors["base"] = "option_error"
+    if not errors:
+        try:
+            validate_daylight_bounds(user_input)
+        except vol.Invalid:
+            errors[CONF_DAYLIGHT_MIN_FACTOR] = "invalid_daylight_bounds"
 
 
 class OptionsFlowHandler(config_entries.OptionsFlow):
@@ -178,6 +190,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             flat_input = self._flatten_section_input(user_input)
             # Explicitly override legacy values in entry.data when fields are cleared.
             flat_input.setdefault(CONF_LIGHTS, [])
+            flat_input.setdefault(CONF_DAYLIGHT_FACADES, "")
             for name in optional_fields:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
@@ -216,11 +229,23 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             ),
         }
 
+        to_replace[CONF_DAYLIGHT_FACADES] = str
+        for name, (low, high, step) in DAYLIGHT_SLIDERS.items():
+            config = NumberSelectorConfig(
+                min=low,
+                max=high,
+                step=step,
+                mode=NumberSelectorMode.SLIDER,
+            )
+            if step == 1:
+                config["unit_of_measurement"] = "%"
+            to_replace[name] = NumberSelector(config)
+
         basic_schema: dict[vol.Marker, Any] = {}
         advanced_schema: dict[vol.Marker, Any] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
-            if name == CONF_LIGHTS or name in optional_fields:
+            if name in (CONF_LIGHTS, CONF_DAYLIGHT_FACADES) or name in optional_fields:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}
