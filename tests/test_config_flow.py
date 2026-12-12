@@ -14,6 +14,7 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_COLOR_TEMP_MODE,
     CONF_COLOR_TEMP_MODE_TIME_DARK,
     CONF_COLOR_TEMP_MODE_TIME_LIGHT,
+    CONF_DAYLIGHT_FACADES,
     CONF_DETECT_COLOR_MODE_CHANGES,
     CONF_EXPAND_LIGHT_GROUPS,
     CONF_INITIAL_TRANSITION,
@@ -22,6 +23,9 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     CONF_SUNRISE_TIME,
     CONF_SUNSET_TIME,
+    CONF_WEATHER_ENTITY,
+    DAYLIGHT_WEIGHT_DEFAULTS,
+    DAYLIGHT_WINDOW_BEARINGS,
     DEFAULT_INTERVAL,
     DEFAULT_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     DEFAULT_NAME,
@@ -41,12 +45,15 @@ except ImportError:
     from tests.common import MockConfigEntry
 
 DEFAULT_DATA = {key: default for key, default, _ in VALIDATION_TUPLES}
-OPTIONAL_TIMES = {key for key, default in DEFAULT_DATA.items() if default == NONE_STR}
+OPTIONAL_FIELDS = {key for key, default in DEFAULT_DATA.items() if default == NONE_STR}
 
 # Split DEFAULT_DATA into basic and advanced for section-based input
 BASIC_DATA = {key: value for key, value in DEFAULT_DATA.items() if key in BASIC_OPTIONS}
+BASIC_DATA.pop(CONF_WEATHER_ENTITY)  # The entity picker omits an empty selection.
 ADVANCED_DATA = {
-    key: value for key, value in DEFAULT_DATA.items() if key not in BASIC_OPTIONS
+    key: value
+    for key, value in DEFAULT_DATA.items()
+    if key not in BASIC_OPTIONS and key not in DAYLIGHT_WINDOW_BEARINGS
 }
 
 
@@ -118,6 +125,9 @@ async def test_options(hass):
 
     # Build input with advanced options nested in "advanced" section
     advanced_data = ADVANCED_DATA.copy()
+    advanced_data["brightness_tolerance"] = 4
+    advanced_data["manual_brightness_threshold"] = 6
+    advanced_data["daylight_window_west"] = 0.2
     advanced_data[CONF_INITIAL_TRANSITION] = 23
     advanced_data[CONF_COLOR_TEMP_MODE] = "tanh"
     advanced_data[CONF_COLOR_TEMP_MODE_TIME_DARK] = 0
@@ -142,6 +152,8 @@ async def test_options(hass):
     for key, value in expected_data.items():
         assert result["data"][key] == value
 
+    assert isinstance(result["data"]["brightness_tolerance"], int)
+    assert isinstance(result["data"]["manual_brightness_threshold"], int)
     assert "advanced" not in result["data"]
 
     # Starting the flow again must load the saved flat options into both parts
@@ -200,10 +212,50 @@ async def test_options_schema_has_each_setting_once(hass):
         for field in [*serialized_schema, *serialized_advanced["schema"]]
     }
     for name in DEFAULT_DATA:
-        is_optional = name in OPTIONAL_TIMES | {CONF_LIGHTS}
+        is_optional = name in OPTIONAL_FIELDS | {CONF_LIGHTS, CONF_DAYLIGHT_FACADES}
         assert fields[name]["required"] is not is_optional
         assert ("default" in fields[name]) is not is_optional
-    assert len(OPTIONAL_TIMES) == 6
+    assert CONF_WEATHER_ENTITY in OPTIONAL_FIELDS
+    assert fields[CONF_WEATHER_ENTITY]["selector"]["entity"]["domain"] == ["weather"]
+    assert fields["daylight_reduction"]["selector"]["number"]["mode"] == "slider"
+    assert fields["daylight_mode"]["selector"]["select"]["options"] == [
+        "simple",
+        "windows",
+    ]
+    assert fields["daylight_weather_curve"]["selector"]["select"]["options"] == [
+        "linear",
+        "logarithmic",
+        "tanh",
+    ]
+    for name, maximum in (
+        ("brightness_tolerance", 10),
+        ("manual_brightness_threshold", 50),
+    ):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            0,
+            maximum,
+            1,
+        )
+        assert "unit_of_measurement" not in control
+    for name in (*DAYLIGHT_WINDOW_BEARINGS, *DAYLIGHT_WEIGHT_DEFAULTS):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            -1,
+            1,
+            0.01,
+        )
+    for name, default in (("daylight_response_up", 30), ("daylight_response_down", 14)):
+        control = fields[name]["selector"]["number"]
+        assert (control["mode"], control["min"], control["max"], control["step"]) == (
+            "slider",
+            0,
+            100,
+            1,
+        )
+        assert fields[name]["default"] == default
     assert fields["min_brightness"]["default"] == 12
     assert fields["min_brightness"]["valueMin"] == 1
     assert fields["min_brightness"]["valueMax"] == 100
@@ -294,6 +346,7 @@ async def test_options_clear_lights_and_times_on_retry(hass, legacy):
     """Omitted and empty optional values override saved values, even in entry.data."""
     saved = {
         CONF_LIGHTS: ["light.saved"],
+        CONF_WEATHER_ENTITY: "weather.saved",
         CONF_SUNRISE_TIME: "06:30",
         CONF_SUNSET_TIME: "17:30",
     }
@@ -339,7 +392,7 @@ async def test_options_clear_lights_and_times_on_retry(hass, legacy):
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_LIGHTS] == []
-    assert all(entry.options[key] == NONE_STR for key in OPTIONAL_TIMES)
+    assert all(entry.options[key] == NONE_STR for key in OPTIONAL_FIELDS)
     assert entry.options[CONF_DETECT_COLOR_MODE_CHANGES] is False
     assert entry.options[CONF_COLOR_TEMP_MODE_TIME_DARK] == 0
     assert not suggestions(await hass.config_entries.options.async_init(entry.entry_id))
@@ -503,3 +556,74 @@ async def test_menu_duplicate_instance(hass, interval):
         CONF_INTERVAL: interval or DEFAULT_INTERVAL,
     }
     assert entry.options[CONF_INTERVAL] == interval
+
+
+async def test_window_options_validate_facades_and_bounds(hass):
+    """Validate the window model in the options editor and permit clearing directions."""
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_NAME: "windows"})
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    flow_id = form["flow_id"]
+
+    def options(**advanced):
+        return {"daylight_mode": "windows", "advanced": advanced}
+
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(daylight_facades="west"),
+    )
+    assert result["errors"] == {"daylight_facades": "invalid_daylight_facades"}
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(
+            daylight_facades="270:1:85",
+            daylight_min_factor=0.95,
+            daylight_max_factor=0.75,
+        ),
+    )
+    assert result["errors"] == {"daylight_min_factor": "invalid_daylight_bounds"}
+    result = await hass.config_entries.options.async_configure(
+        flow_id,
+        user_input=options(
+            daylight_facades="270:1:85",
+            daylight_min_factor=0.6,
+            daylight_max_factor=0.8,
+            daylight_calibration=-0.12,
+        ),
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["daylight_mode"] == "windows"
+    assert entry.options["daylight_facades"] == "270:1:85"
+    assert entry.options["daylight_calibration"] == -0.12
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input=options(),
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options["daylight_facades"] == ""
+
+
+async def test_window_override_zero_and_clear(hass):
+    """A saved zero is a unit weight and can be cleared on a legacy entry."""
+    key = "daylight_window_west"
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_NAME: "windows", key: 0.20})
+    entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {key: 0}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[key] == 0
+
+    form = await hass.config_entries.options.async_init(entry.entry_id)
+    markers = _advanced_section(form).schema.schema
+    field = next(marker for marker in markers if marker.schema == key)
+    assert field.description == {"suggested_value": 0}
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={"advanced": {}},
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[key] == NONE_STR

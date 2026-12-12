@@ -1,14 +1,15 @@
 """Regression tests for per-profile manual brightness detection."""
 
 import pytest
+import voluptuous as vol
 from homeassistant.components.adaptive_lighting.adaptation_utils import (
     LightControlAttributes,
     _remove_redundant_attributes,
 )
 from homeassistant.components.adaptive_lighting.const import (
+    _DOMAIN_SCHEMA,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_MANUAL_BRIGHTNESS_THRESHOLD,
-    _DOMAIN_SCHEMA,
     change_switch_settings_schema,
 )
 from homeassistant.components.adaptive_lighting.switch import (
@@ -18,7 +19,6 @@ from homeassistant.components.adaptive_lighting.switch import (
 from homeassistant.components.light import ATTR_BRIGHTNESS
 from homeassistant.const import STATE_ON
 from homeassistant.core import Context, State
-import voluptuous as vol
 
 
 @pytest.mark.parametrize(
@@ -53,9 +53,14 @@ def test_manual_threshold_and_redundancy_are_independent():
     """An external deviation may be nonredundant without being manual."""
     state = State("light.test", STATE_ON, {ATTR_BRIGHTNESS: 110})
     command = {ATTR_BRIGHTNESS: 102}
-    assert _remove_redundant_attributes(
-        command, state, brightness_tolerance=4
-    ) == command
+    assert (
+        _remove_redundant_attributes(
+            command,
+            state,
+            brightness_tolerance=4,
+        )
+        == command
+    )
     assert not _attributes_have_changed(
         "light.test",
         command,
@@ -71,7 +76,7 @@ def test_manual_threshold_default_and_settings():
     assert validate(None, service_data={})[CONF_MANUAL_BRIGHTNESS_THRESHOLD] == 25
     schema = vol.Schema(change_switch_settings_schema())
     data = schema(
-        {CONF_MANUAL_BRIGHTNESS_THRESHOLD: 50, CONF_BRIGHTNESS_TOLERANCE: 4}
+        {CONF_MANUAL_BRIGHTNESS_THRESHOLD: 50, CONF_BRIGHTNESS_TOLERANCE: 4},
     )
     assert data[CONF_MANUAL_BRIGHTNESS_THRESHOLD] == 50
     assert data[CONF_BRIGHTNESS_TOLERANCE] == 4
@@ -84,5 +89,5 @@ def test_manual_threshold_rejects_out_of_range(value):
         _DOMAIN_SCHEMA({CONF_MANUAL_BRIGHTNESS_THRESHOLD: value})
     with pytest.raises(vol.Invalid):
         vol.Schema(change_switch_settings_schema())(
-            {CONF_MANUAL_BRIGHTNESS_THRESHOLD: value}
+            {CONF_MANUAL_BRIGHTNESS_THRESHOLD: value},
         )

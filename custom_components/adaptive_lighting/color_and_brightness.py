@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, timedelta
 from enum import Enum
 from functools import cached_property, partial
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import astral.sun
 from homeassistant.util.color import (
@@ -20,6 +20,9 @@ from homeassistant.util.color import (
     color_xy_to_hs,
     color_xy_to_RGB,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class SunEvent(str, Enum):
@@ -370,6 +373,9 @@ class SunLightSettings:
     # What the dial's 0% end is. See `intensity_floor_is_sleep`.
     intensity_floor: Literal["sleep", "minimum"] = "sleep"
     use_xy_for_color_temp: bool = False
+    daylight_factor: Callable[[], float] | None = None
+    daylight_reduction: int = 0
+    daylight_endpoint_factor: Callable[[], float] | None = None
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -388,12 +394,16 @@ class SunLightSettings:
             timezone=self.timezone,
         )
 
-    def _brightness_pct_default(self, dt: datetime.datetime) -> float:
+    def _brightness_pct_default(
+        self,
+        dt: datetime.datetime,
+        day_brightness: int,
+    ) -> float:
         """Calculate the brightness percentage using the default method."""
         sun_position = self.sun.sun_position(dt)
         if sun_position > 0:
-            return self.max_brightness
-        delta_brightness = self.max_brightness - self.min_brightness
+            return day_brightness
+        delta_brightness = day_brightness - self.min_brightness
         return (delta_brightness * (1 + sun_position)) + self.min_brightness
 
     @staticmethod
@@ -478,21 +488,46 @@ class SunLightSettings:
         """Calculate the brightness in %."""
         if is_sleep:
             return self.sleep_brightness
+        day_brightness = self.max_brightness
+        if self.daylight_endpoint_factor is not None:
+            # Preserve fixed and inverted ranges, including profiles with a daytime floor.
+            day_brightness = max(
+                min(self.min_brightness, self.max_brightness),
+                round(self.max_brightness * self.daylight_endpoint_factor()),
+            )
         assert self.brightness_mode in ("default", "linear", "tanh")
         if self.brightness_mode == "default":
-            return self._brightness_pct_default(dt)
-        if self.brightness_mode in ("linear", "tanh"):
+            brightness = self._brightness_pct_default(dt, day_brightness)
+        else:
             event, ts_event = self.sun.closest_event(dt)
-            return self._sun_event_ramp(
+            brightness = self._sun_event_ramp(
                 event,
                 dt.timestamp() - ts_event,
                 self.brightness_mode,
                 self.brightness_mode_time_dark.total_seconds(),
                 self.brightness_mode_time_light.total_seconds(),
                 self.min_brightness,
-                self.max_brightness,
+                day_brightness,
             )
-        return None
+        if self.daylight_factor is None or self.daylight_reduction == 0:
+            return brightness
+        # Use the real sky at the end of the transition even for virtual ramps.
+        elevation = astral.sun.elevation(
+            self.astral_observer,
+            dt,
+            with_refraction=False,
+        )
+        if elevation <= 0:
+            return brightness
+        sun_weight = min(
+            1.0,
+            math.sin(math.radians(elevation)) / math.sin(math.radians(45)),
+        )
+        fraction = self.daylight_reduction / 100 * sun_weight * self.daylight_factor()
+        return max(
+            min(self.min_brightness, self.max_brightness),
+            brightness * (1 - fraction),
+        )
 
     def color_temp_kelvin(self, sun_position: float) -> int:
         """Calculate the default color temperature from the sun's position."""

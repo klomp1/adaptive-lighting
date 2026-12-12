@@ -937,7 +937,9 @@ def test_profile_brightness_tolerance(target, reported, tolerance, redundant):
     state = State("light.test", STATE_ON, {ATTR_BRIGHTNESS: reported})
     command = {ATTR_BRIGHTNESS: target}
     assert _remove_redundant_attributes(
-        command, state, brightness_tolerance=tolerance
+        command,
+        state,
+        brightness_tolerance=tolerance,
     ) == ({} if redundant else command)
 
 
@@ -949,7 +951,10 @@ async def test_profile_brightness_tolerance_iterator(hass, filter_by_state):
     results = [
         data
         async for data in _create_service_call_data_iterator(
-            hass, [command], filter_by_state, brightness_tolerance=4
+            hass,
+            [command],
+            filter_by_state,
+            brightness_tolerance=4,
         )
     ]
     assert results == ([] if filter_by_state else [command])
