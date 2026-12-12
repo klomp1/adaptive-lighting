@@ -37,6 +37,7 @@ required = [
     "components.mqtt",
     "components.zeroconf",
     "components.zwave_js",
+    "components.usb",  # Imported directly by Z-Wave JS on newer Core versions.
     "components.http",
     "components.stream",
     "components.conversation",  # only available after HA≥2023.2

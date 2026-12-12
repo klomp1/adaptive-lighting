@@ -42,6 +42,8 @@ from homeassistant.components.light import (
 )
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    MAJOR_VERSION,
+    MINOR_VERSION,
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_UNAVAILABLE,
@@ -500,7 +502,11 @@ async def test_split_adaptation_keeps_color_when_brightness_is_redundant(
     await hass.async_block_till_done()
 
     assert not groups
-    assert light.commands == [{ATTR_COLOR_TEMP_KELVIN: 3500, ATTR_TRANSITION: 1}]
+    expected = {ATTR_COLOR_TEMP_KELVIN: 3500, ATTR_TRANSITION: 1}
+    if (MAJOR_VERSION, MINOR_VERSION) < (2026, 3):
+        # Older Core adds the equivalent mired value at light dispatch.
+        expected["color_temp"] = 285
+    assert light.commands == [expected]
 
 
 async def test_intercepted_turn_on_then_periodic_filtering(hass, dispatch):

@@ -93,6 +93,8 @@ Filtering occurs before grouping. A lone remaining target uses singlecast.
   `change_switch_settings` actions. The mc.3 development snapshot accepts
   `brightness_tolerance` only, so remove `manual_brightness_threshold`.
   Earlier forms can discard unknown UI options when saved. Keep the backup.
+  Read configuration warnings before restarting. Core can omit an invalid
+  profile and report only a warning about the unsupported option.
 - In HACS select the previous release from this fork and download it again,
   or restore the saved files and profile data. Run `ha core check`, restart
   only after success and verify the loaded version. Do not edit `.storage`.
