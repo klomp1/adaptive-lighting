@@ -27,7 +27,10 @@ if TYPE_CHECKING:
 
     from homeassistant.core import Context, HomeAssistant, State
 
+    from .adaptation_utils import ServiceData
     from .switch import AdaptiveLightingManager, AdaptiveSwitch, _AsyncSingleShotTimer
+
+    type _GroupMember = tuple[str, State, tuple[str, int], ServiceData]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -120,7 +123,7 @@ async def adapt_multicast(
     """Batch interval adaptations, preserving individual AL decisions."""
     hass = switch.hass
     manager = switch.manager
-    groups = {}
+    groups: dict[tuple[str, int, int], list[_GroupMember]] = {}
     singles = []
 
     def current(light, snapshot):
@@ -233,6 +236,7 @@ async def _dispatch_group(
                 command,
                 context.id,
                 transition_grace=grace,
+                brightness_tolerance=switch._transition_brightness_tolerance,
             )
         calling_service = True
         await hass.services.async_call(
@@ -297,9 +301,9 @@ def _rejected_before_send(error: Exception) -> bool:
 class _CommandCheckpoint:
     """Save the manager state a brightness command can change before dispatch."""
 
-    baseline: dict | None
-    manual_state: dict | None
-    pending_manual_state: dict | None
+    baseline: ServiceData | None
+    manual_state: dict[LightControlAttributes, ServiceData] | None
+    pending_manual_state: dict[LightControlAttributes, str] | None
     timer: _AsyncSingleShotTimer | None
     timer_task: Task[None] | None
     pending_transition_context: str | None
@@ -330,13 +334,17 @@ class _CommandCheckpoint:
             timer is not self.timer or timer.task is not self.timer_task
         ):
             manager._cancel_transition_timer(light)
-        for mapping, previous in (
-            (manager.last_service_data, self.baseline),
-            (manager.last_manual_control_state, self.manual_state),
-            (manager.pending_manual_control_state, self.pending_manual_state),
-            (manager.pending_transition_context_ids, self.pending_transition_context),
-        ):
+
+        def restore_value[T](mapping: dict[str, T], previous: T | None) -> None:
             if previous is None:
                 mapping.pop(light, None)
             else:
                 mapping[light] = previous
+
+        restore_value(manager.last_service_data, self.baseline)
+        restore_value(manager.last_manual_control_state, self.manual_state)
+        restore_value(manager.pending_manual_control_state, self.pending_manual_state)
+        restore_value(
+            manager.pending_transition_context_ids,
+            self.pending_transition_context,
+        )

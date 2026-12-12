@@ -11,7 +11,14 @@ from homeassistant.components.adaptive_lighting.adaptation_utils import (
 from homeassistant.components.adaptive_lighting.switch import (
     AdaptiveLightingManager,
 )
-from homeassistant.const import MAJOR_VERSION, MINOR_VERSION, STATE_ON
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import (
+    MAJOR_VERSION,
+    MINOR_VERSION,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import Context
 from homeassistant.setup import async_setup_component
 
@@ -19,6 +26,96 @@ pytestmark = pytest.mark.skipif(
     (MAJOR_VERSION, MINOR_VERSION) < (2026, 12),
     reason="Home Assistant 2026.12 introduced typed multicast target errors",
 )
+
+
+@pytest.fixture
+def register_dimmer(hass, device_registry, entity_registry):
+    """Use Core's actual device and entity resolution with a fake controller."""
+    from pytest_homeassistant.common import MockConfigEntry
+
+    def register(network, endpoint=0, node_id=2):
+        metadata = SimpleNamespace(
+            type="number",
+            writeable=True,
+            value_change_options=["transitionDuration"],
+        )
+        node = SimpleNamespace(
+            node_id=node_id,
+            ready=True,
+            is_listening=True,
+            is_secure=False,
+            status=SimpleNamespace(name="ALIVE"),
+            values={f"{node_id}-38-0-targetValue": SimpleNamespace(metadata=metadata)},
+        )
+        entry = MockConfigEntry(domain="zwave_js", state=ConfigEntryState.LOADED)
+        entry.add_to_hass(hass)
+        controller = SimpleNamespace(nodes={node_id: node})
+        entry.runtime_data = SimpleNamespace(
+            client=SimpleNamespace(driver=SimpleNamespace(controller=controller)),
+        )
+        device = device_registry.async_get_or_create(
+            config_entry_id=entry.entry_id,
+            identifiers={("zwave_js", f"{network}-{node_id}")},
+        )
+        light = entity_registry.async_get_or_create(
+            "light",
+            "zwave_js",
+            f"{network}-{node_id}-38-{endpoint}-currentValue",
+            config_entry=entry,
+            device_id=device.id,
+        ).entity_id
+        hass.states.async_set(
+            light,
+            STATE_ON,
+            {"supported_color_modes": ["brightness"]},
+        )
+        return light, entry, node, metadata
+
+    return register
+
+
+async def test_eligible_node_network_and_state(hass, register_dimmer):
+    """Match only on-state root dimmers and keep identical node IDs separate."""
+    first, entry, _, _ = register_dimmer("first")
+    second, other, _, _ = register_dimmer("second")
+    child, _, _, _ = register_dimmer("third", endpoint=1)
+    out_of_range, _, _, _ = register_dimmer("fourth", node_id=233)
+    assert zwave_multicast.eligible_node(hass, first) is None
+    hass.services.async_register("zwave_js", "multicast_set_value", AsyncMock())
+    assert zwave_multicast.eligible_node(hass, first) == (entry.entry_id, 2)
+    assert zwave_multicast.eligible_node(hass, second) == (other.entry_id, 2)
+    assert zwave_multicast.eligible_node(hass, child) is None
+    assert zwave_multicast.eligible_node(hass, out_of_range) is None
+    for state in (STATE_OFF, STATE_UNAVAILABLE):
+        hass.states.async_set(first, state, {"supported_color_modes": ["brightness"]})
+        assert zwave_multicast.eligible_node(hass, first) is None
+    hass.states.async_set(first, STATE_ON, {"supported_color_modes": ["color_temp"]})
+    assert zwave_multicast.eligible_node(hass, first) is None
+    other.runtime_data.client.driver = None
+    assert zwave_multicast.eligible_node(hass, second) is None
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("ready", False),
+        ("is_listening", False),
+        ("is_secure", True),
+        ("is_secure", None),
+        ("status", SimpleNamespace(name="DEAD")),
+        ("values", {}),
+        ("type", "boolean"),
+        ("writeable", False),
+        ("value_change_options", []),
+    ],
+)
+async def test_ineligible_node_or_metadata(hass, register_dimmer, attribute, value):
+    """Reject unsafe nodes and unsupported CC38 targets."""
+    hass.services.async_register("zwave_js", "multicast_set_value", AsyncMock())
+    light, entry, node, metadata = register_dimmer("example")
+    assert zwave_multicast.eligible_node(hass, light) == (entry.entry_id, 2)
+    setattr(node if hasattr(node, attribute) else metadata, attribute, value)
+    assert zwave_multicast.eligible_node(hass, light) is None
 
 
 @pytest.fixture
@@ -109,6 +206,7 @@ async def test_core_service_dispatch(
         sleep_mode_switch=SimpleNamespace(is_on=False),
         enabled_adaptation_attributes=LightControlAttributes.BRIGHTNESS,
         _zwave_multicast=True,
+        _transition_brightness_tolerance=2,
         _name="Core multicast",
         prepare_adaptation_data=prepare,
         _adapt_light=AsyncMock(),

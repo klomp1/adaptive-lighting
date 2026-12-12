@@ -72,4 +72,5 @@ async def async_validate_config(
         if CONF_INTERVAL in entry.data
     }
     schema = _yaml_schema(saved_intervals) if saved_intervals else CONFIG_SCHEMA
-    return await cv.async_validate(hass, schema, config)
+    validated: dict[str, Any] = await cv.async_validate(hass, schema, config)
+    return validated

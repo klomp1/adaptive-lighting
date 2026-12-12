@@ -91,7 +91,8 @@ class AdaptiveIntensityNumber(NumberEntity, RestoreEntity):
     def _switch(self) -> AdaptiveSwitch | None:
         """The AdaptiveSwitch this dial belongs to, if it is set up yet."""
         entry = self.hass.data.get(DOMAIN, {}).get(self._config_entry_id, {})
-        return entry.get(SWITCH_DOMAIN)
+        switch: AdaptiveSwitch | None = entry.get(SWITCH_DOMAIN)
+        return switch
 
     async def async_added_to_hass(self) -> None:
         """Restore the last value before the switch starts adapting lights."""

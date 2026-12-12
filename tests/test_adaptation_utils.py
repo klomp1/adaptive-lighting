@@ -937,7 +937,9 @@ def test_profile_brightness_tolerance(target, reported, tolerance, redundant):
     state = State("light.test", STATE_ON, {ATTR_BRIGHTNESS: reported})
     command = {ATTR_BRIGHTNESS: target}
     assert _remove_redundant_attributes(
-        command, state, brightness_tolerance=tolerance
+        command,
+        state,
+        brightness_tolerance=tolerance,
     ) == ({} if redundant else command)
 
 
@@ -949,7 +951,42 @@ async def test_profile_brightness_tolerance_iterator(hass, filter_by_state):
     results = [
         data
         async for data in _create_service_call_data_iterator(
-            hass, [command], filter_by_state, brightness_tolerance=4
+            hass,
+            [command],
+            filter_by_state,
+            brightness_tolerance=4,
         )
     ]
     assert results == ([] if filter_by_state else [command])
+
+
+@pytest.mark.parametrize("tolerance", [0, 1, 2, 3, 4, 5, 10])
+@pytest.mark.parametrize(("target", "direction"), [(1, 1), (255, -1)])
+def test_brightness_tolerance_endpoints(tolerance, target, direction):
+    """A reported endpoint only drops brightness up to the inclusive limit."""
+    command = {ATTR_BRIGHTNESS: target}
+    for offset in (0, tolerance, tolerance + 1):
+        state = State(
+            "light.test",
+            STATE_ON,
+            {ATTR_BRIGHTNESS: target + direction * offset},
+        )
+        assert _remove_redundant_attributes(command, state, tolerance) == (
+            command if offset > tolerance else {}
+        )
+
+
+@pytest.mark.parametrize("tolerance", [0, 2, 10])
+def test_missing_brightness_keeps_target_and_color_policy(tolerance):
+    """The brightness setting never relaxes RGB or mired comparisons."""
+    for key, target, reported, redundant in (
+        (ATTR_COLOR_TEMP_KELVIN, 4000, 4016, True),
+        (ATTR_COLOR_TEMP_KELVIN, 4000, 4040, False),
+        (ATTR_RGB_COLOR, (1, 2, 3), (1, 2, 3), True),
+        (ATTR_RGB_COLOR, (1, 2, 3), (2, 2, 3), False),
+    ):
+        state = State("light.test", STATE_ON, {key: reported})
+        command = {ATTR_BRIGHTNESS: 1, key: target}
+        assert _remove_redundant_attributes(command, state, tolerance) == (
+            {ATTR_BRIGHTNESS: 1} if redundant else command
+        )

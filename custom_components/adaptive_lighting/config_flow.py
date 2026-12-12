@@ -10,17 +10,14 @@ from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
-    NumberSelector,
-    NumberSelectorConfig,
-    NumberSelectorMode,
 )
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
     CONF_BRIGHTNESS_TOLERANCE,
-    CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     CONF_INTERVAL,
     CONF_LIGHTS,
+    CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
@@ -59,6 +56,16 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 entry = self.hass.config_entries.async_get_entry(entry_id)
                 if entry:
                     self.source_options = dict(entry.options)
+                    # Older UI entries and YAML imports can store settings in data.
+                    for key in (
+                        CONF_BRIGHTNESS_TOLERANCE,
+                        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+                    ):
+                        if key in entry.data and (
+                            entry.source == config_entries.SOURCE_IMPORT
+                            or key not in self.source_options
+                        ):
+                            self.source_options[key] = entry.data[key]
                     if (interval := self.source_options.get(CONF_INTERVAL)) is not None:
                         self.source_options[CONF_INTERVAL] = validate_interval(
                             interval,
@@ -181,22 +188,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             for name in optional_times:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
-            for name, maximum in (
-                (CONF_BRIGHTNESS_TOLERANCE, 10),
-                (CONF_MANUAL_BRIGHTNESS_THRESHOLD, 50),
-            ):
-                if name not in flat_input:
-                    continue
-                value = flat_input[name]
-                if (
-                    not isinstance(value, (int, float))
-                    or isinstance(value, bool)
-                    or not 0 <= value <= maximum
-                    or int(value) != value
-                ):
-                    errors["base"] = "option_error"
-                else:
-                    flat_input[name] = int(value)
             if not errors:
                 return self.async_create_entry(title="", data=flat_input)
             data.update(flat_input)
@@ -214,16 +205,6 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
                 )
 
         to_replace: dict[str, Any] = {
-            CONF_MANUAL_BRIGHTNESS_THRESHOLD: NumberSelector(
-                NumberSelectorConfig(
-                    min=0, max=50, step=1, mode=NumberSelectorMode.SLIDER
-                ),
-            ),
-            CONF_BRIGHTNESS_TOLERANCE: NumberSelector(
-                NumberSelectorConfig(
-                    min=0, max=10, step=1, mode=NumberSelectorMode.SLIDER
-                ),
-            ),
             CONF_LIGHTS: EntitySelector(
                 EntitySelectorConfig(
                     domain="light",
@@ -236,6 +217,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         advanced_schema: dict[vol.Marker, Any] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
+            key: vol.Marker
             if name == CONF_LIGHTS or name in optional_times:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (

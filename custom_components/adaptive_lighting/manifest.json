@@ -1,6 +1,9 @@
 {
   "domain": "adaptive_lighting",
   "name": "Adaptive Lighting",
+  "after_dependencies": [
+    "zwave_js"
+  ],
   "codeowners": [
     "@basnijholt",
     "@RubenKelevra",
@@ -11,7 +14,7 @@
   "dependencies": [
     "light"
   ],
-  "documentation": "https://github.com/klomp1/adaptive-lighting/blob/feature/zwave-multicast/MULTICAST.md",
+  "documentation": "https://github.com/klomp1/adaptive-lighting/blob/1.35.1-mc.4/MULTICAST.md",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/klomp1/adaptive-lighting/issues",
   "requirements": [],

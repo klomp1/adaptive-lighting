@@ -4,7 +4,7 @@ import logging
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from enum import IntFlag, auto
-from typing import Any
+from typing import Any, TypeGuard, cast
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
@@ -60,13 +60,8 @@ BRIGHTNESS_ATTRS = {
     ATTR_BRIGHTNESS_STEP_PCT,
 }
 
-# Worst-case rounding error when Home Assistant's 0-255 brightness scale
-# round-trips through a device with coarser resolution (e.g., the 0-99 Z-Wave
-# Multilevel Switch scale). A light cannot report back a value more precise than
-# its own scale, so exact equality would never hold for such targets and
-# 'skip_redundant_commands' would keep sending them forever. The tolerance sits
-# far below the manual-control-detection threshold (BRIGHTNESS_CHANGE = 25), so
-# it cannot mask a genuine user change.
+# A coarse device scale can prevent exact round trips. Profiles can adjust
+# this filter independently of the threshold for external manual changes.
 BRIGHTNESS_TOLERANCE = DEFAULT_BRIGHTNESS_TOLERANCE
 
 # Home Assistant converts RGB targets to native XY with color_RGB_to_xy, rounded
@@ -104,7 +99,7 @@ class LightControlAttributes(IntFlag):
 
         return "|".join(
             member.name
-            for member in type(self)
+            for member in LightControlAttributes
             if member is not LightControlAttributes.NONE
             and member in self
             and member.name is not None
@@ -153,7 +148,7 @@ def _split_service_call_data(service_data: ServiceData) -> list[ServiceData]:
     return service_datas
 
 
-def _is_valid_rgb_color(color: Any) -> bool:
+def _is_valid_rgb_color(color: Any) -> TypeGuard[tuple[int, int, int] | list[int]]:
     """Check for an RGB triplet with valid channel values."""
     return (
         isinstance(color, (list, tuple))
@@ -212,7 +207,8 @@ def _is_rgb_white_color_satisfied(
             and 0 < min_kelvin <= max_kelvin <= 1_000_000
         ):
             return False
-        target = color_rgb_to_rgbww(*value, min_kelvin, max_kelvin)
+        red, green, blue = value
+        target = color_rgb_to_rgbww(red, green, blue, min_kelvin, max_kelvin)
         current = attributes.get(ATTR_RGBWW_COLOR)
     return (
         isinstance(current, (list, tuple))
@@ -230,7 +226,11 @@ def _is_rgb_color_satisfied(value: Any, attributes: dict[str, Any]) -> bool:
 
     # Config entries may store colors as lists, while the state uses tuples.
     current = attributes.get(ATTR_RGB_COLOR)
-    current_rgb = tuple(current) if _is_valid_rgb_color(current) else None
+    current_rgb = (
+        cast("tuple[int, int, int]", tuple(current))
+        if _is_valid_rgb_color(current)
+        else None
+    )
     rgb_matches = tuple(value) == current_rgb
 
     target_mode = _rgb_target_mode(attributes) or active_mode
@@ -281,9 +281,10 @@ def _is_xy_color_satisfied(value: Any, attributes: Mapping[str, Any]) -> bool:
             )
         ):
             return False
+    current_xy = cast("tuple[float, float] | list[float]", current)
     return all(
         abs(target - reported) <= XY_COLOR_TOLERANCE
-        for target, reported in zip(value, current, strict=True)
+        for target, reported in zip(value, current_xy, strict=True)
     )
 
 
@@ -397,6 +398,7 @@ class AdaptationData:
     max_length: int
     attributes: LightControlAttributes
     initial_sleep: bool = False
+    brightness_tolerance: int = BRIGHTNESS_TOLERANCE
 
     async def next_service_call_data(self) -> ServiceData | None:
         """Return data for the next service call, or none if no more data exists."""
@@ -507,6 +509,11 @@ def prepare_adaptation_data(
         force=force,
         max_length=len(service_datas),
         attributes=attributes & ~already_applied,
+        # Keep the filter and timer consistent across delayed split commands.
+        # With filtering off, retain the original timer comparison.
+        brightness_tolerance=(
+            brightness_tolerance if filter_by_state else BRIGHTNESS_TOLERANCE
+        ),
     )
 
 
