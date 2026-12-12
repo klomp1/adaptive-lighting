@@ -86,11 +86,12 @@ class SunEvents:
             astral.sun.sunrise if event == SunEvent.SUNRISE else astral.sun.sunset
         )
         try:
-            return astral_event(self.astral_observer, dt) + offset
+            event_time: datetime.datetime = astral_event(self.astral_observer, dt)
+            return event_time + offset
         except ValueError:
-            noon = astral.sun.noon(self.astral_observer, dt)
-            midnight = astral.sun.midnight(self.astral_observer, dt)
-            next_midnight = astral.sun.midnight(
+            noon: datetime.datetime = astral.sun.noon(self.astral_observer, dt)
+            midnight: datetime.datetime = astral.sun.midnight(self.astral_observer, dt)
+            next_midnight: datetime.datetime = astral.sun.midnight(
                 self.astral_observer,
                 dt + timedelta(days=1),
             )
@@ -466,7 +467,7 @@ class SunLightSettings:
         base_ct = self._sun_event_ramp(
             event,
             x,
-            self.color_temp_mode,
+            cast('Literal["linear", "tanh"]', self.color_temp_mode),
             dark,
             light,
             self.min_color_temp,

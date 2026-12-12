@@ -1,11 +1,108 @@
-# Experimental Z-Wave multicast
+# Adaptive Lighting 1.35.1-mc.4
 
-The [1.35.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.35.1-mc.2)
-is based on Adaptive Lighting v1.35.1. It adds singlecast fallback for
-confirmed pre-transmission failures and tests against Home Assistant
-Core 2026.12.1.
+This experimental fork of Adaptive Lighting v1.35.1 adds independent brightness
+settings for all light integrations. Z-Wave multicast remains optional and off
+by default. Existing profiles need no migration. Test on staging before deploying.
 
-## Upgrade from 1.34.1-mc.2 to 1.35.1-mc.2
+## Brightness settings
+
+Open a UI profile under **Settings → Devices & services → Adaptive Lighting →
+Configure → Advanced settings**. The sliders remain visible on all supported
+Core versions so disabling a related option does not discard a saved value.
+Keep editing imported profiles in YAML. Both sliders use whole steps on Home
+Assistant's 0–255 brightness scale. Neither is a percentage.
+
+| Setting | Range | Default | Effect |
+| --- | --- | --- | --- |
+| `brightness_tolerance` | 0–10 | 2 | With `skip_redundant_commands`, omit brightness if the absolute difference from the current target is at most the tolerance. Zero requires an exact match. |
+| `manual_brightness_threshold` | 0–50 | 25 | With `detect_non_ha_changes` and effective `take_over_control`, a reported difference must exceed this threshold to count as an external manual adjustment. Zero detects any nonzero difference. |
+
+Manual detection checks the last command or tracked manual value before the
+redundancy filter runs. Existing conditions still apply, including the enabled
+axes and transition timers. As in upstream, enabling `detect_non_ha_changes`
+also enables takeover if configured off. Explicit Home Assistant commands
+and color comparisons keep their existing rules.
+
+> [!WARNING]
+> A manual threshold below the tolerance may pause adaptation for a difference
+> that would otherwise need no correction. Both settings are kept as entered.
+
+With the following profile and both the target and baseline at 102, reports of
+102, 104 and 106 need no brightness command. Reports of 107, 120 and 127 allow
+normal correction. Reports of 128 or 150 can trigger manual control.
+
+```yaml
+adaptive_lighting:
+  - name: Example
+    lights:
+      - light.dimmer_one
+      - light.dimmer_two
+    skip_redundant_commands: true
+    brightness_tolerance: 4
+    take_over_control: true
+    detect_non_ha_changes: true
+    manual_brightness_threshold: 25
+    zwave_multicast: false
+```
+
+In **Developer tools → Actions**, change a running profile with:
+
+```yaml
+action: adaptive_lighting.change_switch_settings
+data:
+  entity_id: switch.adaptive_lighting_example
+  use_defaults: current
+  brightness_tolerance: 4
+  manual_brightness_threshold: 25
+```
+
+Use integers. Whole-valued numbers such as `4.0` and digit strings such as
+`"4"` are also accepted and stored as integers. Fractions, booleans, null,
+nonfinite numbers and out-of-range values are rejected. `current` preserves
+omitted settings, `configuration` starts from saved settings and `factory`
+starts from factory defaults. Runtime changes last until reload or restart.
+Enable `include_config_in_attributes` to inspect the switch's `configuration`.
+
+Changing only these comparison settings takes effect on the next eligible
+adaptation. It preserves manual control, the last comparison value and active
+fades. Already prepared split commands retain their original tolerance.
+With filtering on, transition tracking uses the same tolerance as dispatch
+for singlecast, multicast and intercepted calls. With filtering off, AL sends
+ordinary adaptations and uses the original two-step timer comparison.
+Filtering occurs before grouping. A lone remaining target uses singlecast.
+
+## Install or upgrade through HACS
+
+1. Make a full Home Assistant backup and keep a copy off the host. Save any
+   manually installed component outside `custom_components`. Both upstream
+   and this fork use the same domain and files. Use only one update source.
+   Do not remove integration entries or duplicate existing profiles.
+2. In HACS open **Custom repositories**, add
+   `https://github.com/klomp1/adaptive-lighting` as **Integration** and open
+   the fork. Show prereleases or beta versions and select **1.35.1-mc.4**
+   explicitly. Stop if HACS shows only upstream or the default branch.
+3. Download the selected version. Run `ha core check` before restarting Core.
+   If the check fails, restore the previous files and configuration first.
+4. After restarting, verify the version under **Devices & services**, the
+   existing entity IDs and the Core logs. Test manual control and normal
+   interval updates before enabling multicast on a new profile.
+
+## Downgrade compatibility
+
+- Before returning to `1.35.1-mc.2`, remove both new keys from YAML and
+  `change_switch_settings` actions. The mc.3 development snapshot accepts
+  `brightness_tolerance` only, so remove `manual_brightness_threshold`.
+  Earlier forms can discard unknown UI options when saved. Keep the backup.
+  Read configuration warnings before restarting. Core can omit an invalid
+  profile and report only a warning about the unsupported option.
+- In HACS select the previous release from this fork and download it again,
+  or restore the saved files and profile data. Run `ha core check`, restart
+  only after success and verify the loaded version. Do not edit `.storage`.
+- For upstream, also remove `zwave_multicast` and restore the corresponding
+  pre-fork configuration. [Older manual installation and rollback instructions](https://github.com/klomp1/adaptive-lighting/blob/1.35.1-mc.2/MULTICAST.md)
+  remain available for previous releases.
+
+## Upgrade from 1.35.1-mc.2 to 1.35.1-mc.4
 
 Use these steps for a manually installed multicast fork on Home Assistant OS.
 Keep your existing Adaptive Lighting profiles, YAML, automation settings
@@ -18,13 +115,13 @@ the fork on its next update.
    Keep any original upstream Adaptive Lighting backup as well.
 2. In Terminal & SSH, verify that the installed manifest at
    `/config/custom_components/adaptive_lighting/manifest.json` contains
-   `"version": "1.34.1-mc.2"`. Stop if it shows a different version.
+   `"version": "1.35.1-mc.2"`. Stop if it shows a different version.
    The installed manifest is the version check for this manual upgrade.
-3. Download the [tagged source archive](https://github.com/klomp1/adaptive-lighting/archive/refs/tags/1.35.1-mc.2.tar.gz)
+3. Download the [tagged source archive](https://github.com/klomp1/adaptive-lighting/archive/refs/tags/1.35.1-mc.4.tar.gz)
    and extract it outside `custom_components`. Copy the extracted
    `custom_components/adaptive_lighting` directory to
-   `/config/.adaptive_lighting_1.35.1-mc.2_stage`. Verify the staged
-   `manifest.json` contains `"version": "1.35.1-mc.2"` and the staged
+   `/config/.adaptive_lighting_1.35.1-mc.4_stage`. Verify the staged
+   `manifest.json` contains `"version": "1.35.1-mc.4"` and the staged
    directory contains `zwave_multicast.py`.
 4. Run the following as one operation. It moves the existing integration
    to a separate backup and restores it if the file swap or configuration
@@ -42,13 +139,13 @@ the fork on its next update.
        trap 'rmdir "$lock"' 0
        trap 'exit 1' HUP INT TERM
        target=custom_components/adaptive_lighting
-       stage=.adaptive_lighting_1.35.1-mc.2_stage
-       backup=.adaptive_lighting_backup_1.34.1-mc.2
+       stage=.adaptive_lighting_1.35.1-mc.4_stage
+       backup=.adaptive_lighting_backup_1.35.1-mc.2
        test -d "$target" && test ! -L "$target" || exit 1
        test -d "$stage" && test ! -L "$stage" || exit 1
        test ! -e "$backup" && test ! -L "$backup" || exit 1
-       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]34[.]1-mc[.]2"' "$target/manifest.json"
-       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$stage/manifest.json"
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$target/manifest.json"
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]4"' "$stage/manifest.json"
        grep -Eq '"domain"[[:space:]]*:[[:space:]]*"adaptive_lighting"' "$stage/manifest.json"
        test -f "$stage/zwave_multicast.py"
        mv "$target" "$backup"
@@ -69,11 +166,12 @@ the fork on its next update.
    expected. Use the [multicast test instructions](#test-multicast).
    Keep the backup directory for rollback.
 
-## Roll back to 1.34.1-mc.2
+## Roll back to 1.35.1-mc.2
 
+First remove both new keys from profile YAML and action payloads as described above.
 Use the backup created by the upgrade. If it is missing, use your Home
 Assistant backup or obtain the original files from the
-[1.34.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.2).
+[1.35.1-mc.2 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.35.1-mc.2).
 In Terminal & SSH, run:
 
 ```sh
@@ -85,13 +183,13 @@ In Terminal & SSH, run:
     trap 'rmdir "$lock"' 0
     trap 'exit 1' HUP INT TERM
     target=custom_components/adaptive_lighting
-    backup=.adaptive_lighting_backup_1.34.1-mc.2
-    removed=.adaptive_lighting_removed_1.35.1-mc.2
+    backup=.adaptive_lighting_backup_1.35.1-mc.2
+    removed=.adaptive_lighting_removed_1.35.1-mc.4
     test -d "$target" && test ! -L "$target" || exit 1
     test -d "$backup" && test ! -L "$backup" || exit 1
     test ! -e "$removed" && test ! -L "$removed" || exit 1
-    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$target/manifest.json"
-    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]34[.]1-mc[.]2"' "$backup/manifest.json"
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]4"' "$target/manifest.json"
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]2"' "$backup/manifest.json"
     mv "$target" "$removed"
     if ! mv "$backup" "$target"; then
         mv "$removed" "$target"
@@ -106,157 +204,11 @@ In Terminal & SSH, run:
 ```
 
 After a successful check, run `ha core restart` and verify that
-`1.34.1-mc.2` loads. The removed newer files remain under
-`/config/.adaptive_lighting_removed_1.35.1-mc.2`. If either procedure is
+`1.35.1-mc.2` loads. The removed newer files remain under
+`/config/.adaptive_lighting_removed_1.35.1-mc.4`. If either procedure is
 interrupted during the file moves, inspect the three named paths before
 restarting. Recover the saved integration directory before running
 `ha core check`.
-
-The remaining installation and rollback scripts are historical examples
-for [1.34.1-mc.1](https://github.com/klomp1/adaptive-lighting/releases/tag/1.34.1-mc.1),
-pinned to `15e4d1bbe6cd057075e9f881355ab63e135d6d6d`.
-
-## Before installing
-
-- Create a full Home Assistant backup and keep a copy outside the host.
-- These example commands are intended for Home Assistant OS with the
-  Terminal & SSH add-on, access to `/config`, the `ha` CLI, and GitHub.
-  They replace an existing manually installed Adaptive Lighting 1.34.1.
-  The commands have not yet been tested on a physical installation.
-- Both versions use the domain `adaptive_lighting` and the same
-  `custom_components/adaptive_lighting` directory. Do not delete the
-  integration in Devices & services or create replacement profiles.
-- This fork is not listed in the default HACS catalog. HACS custom
-  repository installation has not been validated. If upstream AL is
-  managed by HACS, do not use these commands until you have resolved
-  the repository ownership/update conflict. HACS updates or removal
-  may overwrite or delete the shared files.
-- Keep the existing configuration, entity registry and profile names.
-  Keep the original automation YAML separately if you intend to add
-  `zwave_multicast` to your automations.
-- Run only one maintenance operation at a time. Do not reload AL,
-  update HACS or restart Core during the file replacement. The commands
-  check the configuration and leave the restart as an explicit step.
-  A configuration check is not a runtime or physical network test.
-
-## Install the prerelease
-
-In Terminal & SSH, paste the complete block. The installer downloads
-the pinned commit, checks the manifest and expected files, and moves
-the original integration outside `custom_components`. If the swap
-or configuration check fails, it attempts to restore the original.
-It does not edit configuration YAML or enable multicast.
-
-```sh
-sh <<'AL_INSTALL'
-set -eu
-
-CONFIG="/config"
-TARGET="$CONFIG/custom_components/adaptive_lighting"
-BACKUP="$CONFIG/.adaptive_lighting_original_1.34.1"
-LOCK="$CONFIG/.al_mc_terminal.lock"
-ORIGINAL="1.34.1"
-VERSION="1.34.1-mc.1"
-COMMIT="15e4d1bbe6cd057075e9f881355ab63e135d6d6d"
-
-verify() {
-    [ -d "$1" ] && [ ! -L "$1" ] &&
-    [ -f "$1/manifest.json" ] &&
-    tr -d '[:space:]' < "$1/manifest.json" |
-        grep -Fq "\"version\":\"$2\"" &&
-    tr -d '[:space:]' < "$1/manifest.json" |
-        grep -Fq '"domain":"adaptive_lighting"'
-}
-
-mkdir "$LOCK" || {
-    echo "Another operation is active, or a stale lock exists."
-    exit 1
-}
-WORK=""
-SUCCESS=0
-SWAP=0
-
-cleanup() {
-    RC=$?
-    trap - 0 INT TERM HUP
-    set +e
-    if [ "$SUCCESS" -ne 1 ] && [ "$SWAP" -eq 1 ] &&
-       [ -d "$BACKUP" ]; then
-        echo "Restoring original Adaptive Lighting..."
-        if [ -e "$TARGET" ]; then
-            mv "$TARGET" "$WORK/failed" || {
-                echo "Recovery failed. Keep $BACKUP and $WORK."
-                exit 1
-            }
-        fi
-        mv "$BACKUP" "$TARGET" || {
-            echo "Recovery failed. Keep $BACKUP and $WORK."
-            exit 1
-        }
-    fi
-    if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
-    rmdir "$LOCK"
-    exit "$RC"
-}
-
-trap cleanup 0
-trap 'exit 130' INT
-trap 'exit 143' TERM HUP
-
-if verify "$TARGET" "$VERSION"; then
-    echo "$VERSION is already on disk. Check backup and running version."
-    exit 0
-fi
-verify "$TARGET" "$ORIGINAL" || {
-    echo "Expected original Adaptive Lighting $ORIGINAL."
-    exit 1
-}
-if [ -e "$BACKUP" ] || [ -L "$BACKUP" ]; then
-    echo "Original backup already exists; refusing to overwrite."
-    exit 1
-fi
-
-WORK="$(mktemp -d "$CONFIG/.al_mc_install.XXXXXX")"
-curl -fL --retry 3 --connect-timeout 20 \
-    --proto '=https' --proto-redir '=https' \
-    "https://github.com/klomp1/adaptive-lighting/archive/$COMMIT.tar.gz" \
-    -o "$WORK/release.tar.gz"
-tar -xzf "$WORK/release.tar.gz" -C "$WORK"
-
-SOURCE="$WORK/adaptive-lighting-$COMMIT/custom_components/adaptive_lighting"
-verify "$SOURCE" "$VERSION"
-for FILE in manifest.json __init__.py const.py switch.py \
-    config_flow.py services.yaml zwave_multicast.py; do
-    test -f "$SOURCE/$FILE"
-done
-
-SWAP=1
-mv "$TARGET" "$BACKUP"
-mv "$SOURCE" "$TARGET"
-ha core check
-SUCCESS=1
-
-echo "Installed $VERSION on disk; original saved at $BACKUP."
-echo "Configuration check passed. Run ha core restart."
-AL_INSTALL
-```
-
-Only after a successful installation and configuration check, run:
-
-```sh
-ha core restart
-```
-
-Confirm that Home Assistant starts and that all existing AL profiles
-work normally with multicast still disabled. The manifest on disk
-should contain version `1.34.1-mc.1`:
-
-```sh
-cat /config/custom_components/adaptive_lighting/manifest.json
-```
-
-Check the Core log for integration setup errors. Do not treat the
-manifest alone as proof that the new code is loaded.
 
 ## Enable multicast per profile
 
@@ -344,22 +296,20 @@ The group is revalidated before dispatch, and AL records a per-light
 comparison target and transition timer. Existing detect_non_ha_changes
 polling remains; no extra refresh is introduced.
 
-### Failure policy in mc.2
+### Failure policy
 
 - If multicast is not applicable, use standard Adaptive Lighting.
-- If local bookkeeping fails before the multicast service is invoked,
-  return still-eligible lights to standard AL, using the original
-  transition duration.
-- If the multicast service raises an exception, delivery is uncertain.
+- If local bookkeeping fails or Core confirms rejection before transmission,
+  restore comparison data and transition tracking, then use singlecast for
+  still-eligible lights with their original transition duration.
+- For other service exceptions the delivery status is uncertain.
   Log the error and do not immediately resend the same group by singlecast.
   Retain AL's comparison state and transition tracking.
 - At the next eligible periodic adaptation, multicast can be attempted
   again. There is no persistent failure flag or restart requirement.
 
-Normal AL manual-control detection is unchanged. A failed delivery
+A failed delivery
 can be mistaken for a physical brightness change, as with standard AL.
-The mc.1 release used a different policy: a service exception disabled
-multicast for that profile until the option was toggled or AL restarted.
 
 Service success is not proof that all physical nodes received the frame.
 Z-Wave JS may use its own transmission and verification mechanisms.
@@ -403,112 +353,3 @@ data:
 
 Also disable it in the profile's permanent configuration and any automation
 that would re-enable it. The fork continues to use standard AL behavior.
-
-## Restore original Adaptive Lighting
-
-Before restoring upstream, remove `zwave_multicast` from all AL YAML,
-saved profile options and service-call automations. For GUI profiles,
-remove fork-only saved options (setting false alone may still leave an
-unknown key); restore the pre-install configuration from your backup
-if necessary. Do not delete existing profiles. This is particularly
-important if your startup automation passes the fork-only parameter.
-
-The following block restores the original local files without downloading
-anything. It preserves the multicast files in a separate directory and
-attempts to undo the rollback if the configuration check fails.
-
-```sh
-sh <<'AL_ROLLBACK'
-set -eu
-
-CONFIG="/config"
-TARGET="$CONFIG/custom_components/adaptive_lighting"
-BACKUP="$CONFIG/.adaptive_lighting_original_1.34.1"
-LOCK="$CONFIG/.al_mc_terminal.lock"
-ORIGINAL="1.34.1"
-VERSION="1.34.1-mc.1"
-
-verify() {
-    [ -d "$1" ] && [ ! -L "$1" ] &&
-    [ -f "$1/manifest.json" ] &&
-    tr -d '[:space:]' < "$1/manifest.json" |
-        grep -Fq "\"version\":\"$2\"" &&
-    tr -d '[:space:]' < "$1/manifest.json" |
-        grep -Fq '"domain":"adaptive_lighting"'
-}
-
-mkdir "$LOCK" || {
-    echo "Another operation is active, or a stale lock exists."
-    exit 1
-}
-WORK=""
-MC_BACKUP=""
-SUCCESS=0
-
-cleanup() {
-    RC=$?
-    trap - 0 INT TERM HUP
-    set +e
-    if [ "$SUCCESS" -ne 1 ] && [ -n "$MC_BACKUP" ] &&
-       [ -d "$MC_BACKUP" ]; then
-        echo "Restoring multicast files after failed rollback..."
-        if [ -e "$TARGET" ]; then
-            if [ -e "$BACKUP" ]; then
-                echo "Backup conflict. Keep $WORK and $BACKUP."
-                exit 1
-            fi
-            mv "$TARGET" "$BACKUP" || exit 1
-        fi
-        mv "$MC_BACKUP" "$TARGET" || exit 1
-    fi
-    if [ "$SUCCESS" -ne 1 ] && [ -n "$WORK" ]; then
-        rmdir "$WORK" 2>/dev/null || true
-    fi
-    rmdir "$LOCK"
-    exit "$RC"
-}
-
-trap cleanup 0
-trap 'exit 130' INT
-trap 'exit 143' TERM HUP
-
-verify "$BACKUP" "$ORIGINAL" || {
-    echo "Valid original backup not found."
-    exit 1
-}
-verify "$TARGET" "$VERSION" || {
-    echo "Unexpected installed version."
-    exit 1
-}
-
-WORK="$(mktemp -d "$CONFIG/.al_mc_rollback.XXXXXX")"
-MC_BACKUP="$WORK/adaptive_lighting"
-
-mv "$TARGET" "$MC_BACKUP"
-mv "$BACKUP" "$TARGET"
-ha core check
-SUCCESS=1
-
-echo "Restored original $ORIGINAL on disk."
-echo "Multicast files retained at $MC_BACKUP."
-echo "Configuration check passed. Run ha core restart."
-AL_ROLLBACK
-```
-
-After success, run:
-
-```sh
-ha core restart
-```
-
-If Core fails to start, use Terminal & SSH if accessible, or restore
-your full Home Assistant backup through the recovery procedure.
-Do not delete backup or staging directories when the script reports a
-recovery error. An abrupt power loss or forced process termination may
-require manual recovery; the lock is deliberately left in place on
-recovery failure. Inspect the directories and confirm no operation is
-running before removing a stale lock.
-
-This is not an upstream release. Report reproducible problems with
-software versions, relevant logs and a description of the eligible
-devices. Remove secrets and identifying details before posting logs.

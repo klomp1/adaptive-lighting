@@ -53,6 +53,8 @@ def _type_to_str(type_: Any) -> str:  # noqa: PLR0911
         return " or ".join(_type_to_str(t) for t in type_.validators)
     if isinstance(type_, vol.In):
         return f"one of `{type_.container}`"
+    if isinstance(type_, selector.NumberSelector):
+        return f"`int` {type_.config['min']:g}-{type_.config['max']:g}"
     if isinstance(type_, selector.SelectSelector):
         return f"one of `{type_.config['options']}`"
     if isinstance(type_, selector.ColorRGBSelector):
@@ -74,7 +76,8 @@ def generate_config_markdown_table() -> str:
         rows.append(row)
 
     df = pd.DataFrame(rows)
-    return df.to_markdown(index=False)
+    table: str = df.to_markdown(index=False)
+    return table
 
 
 def _schema_to_dict(schema: vol.Schema) -> dict[str, tuple[bool, Any]]:
@@ -105,7 +108,8 @@ def _generate_service_markdown_table(
         rows.append(row)
 
     df = pd.DataFrame(rows)
-    return df.to_markdown(index=False)
+    table: str = df.to_markdown(index=False)
+    return table
 
 
 def generate_apply_markdown_table() -> str:
