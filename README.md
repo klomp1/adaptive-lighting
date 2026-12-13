@@ -16,14 +16,37 @@
 
 **Ambient Light Control (ALC)**
 
-Release candidate [`1.35.1-mc.4.alc.9`](ALC.md) combines the tagged
-[mc.4 brightness and multicast controls](MULTICAST.md) with optional
-per-profile daylight compensation. ALC estimates the light available in a room
-from the sun, window directions and current weather, then adjusts the lighting
-target. Existing profiles keep the `adaptive_lighting` domain and all
-`daylight_*` settings.
+The same lamp setting can feel too dim on a sunny afternoon and too bright
+after sunset. Your eyes adapt to the light around you. A bright window can
+make the far side of a room look dark, even when a lux sensor on the table
+reports the same reading as before.
 
-Ambient can adjust brightness and color temperature independently.
+ALC lets you choose how each room responds to daylight. For example, as
+estimated daylight increases, the `balanced` preset raises the daytime
+brightness target to soften the contrast with bright windows. The
+`daylight` preset lowers it to make use of the available daylight. Both
+respect your profile limits.
+
+**How it works without a lux sensor**
+
+In Virtual mode, ALC estimates outdoor illuminance from the sun's position
+and available weather data, including cloud cover. The sun's path changes
+with the seasons. You can specify which way the windows face to adjust how
+much the estimate influences each profile.
+
+The goal is a room that feels comfortable as conditions change. ALC does
+not measure indoor lux or perceived brightness. Choose one of five editable
+presets or tune the response yourself. ALC follows those settings
+automatically. Manual adjustments do not change the profile's calibration.
+
+Release candidate [`1.35.1-mc.4.alc.9`](ALC.md) adds optional daylight
+compensation to the [mc.4 brightness and multicast controls](MULTICAST.md).
+Existing profiles keep the `adaptive_lighting` domain and all
+`daylight_*` settings. Ambient and Virtual modes can adjust brightness and
+color temperature independently on supported lights.
+
+**Brightness thresholds**
+
 With `skip_redundant_commands` enabled,
 `brightness_tolerance` controls how closely a reported brightness must match
 the target to skip sending it (default 2, range 0–10). Separately,
