@@ -243,6 +243,7 @@ from .helpers import (
 )
 from .presets import expand_preset
 from .virtual_daylight import VirtualDaylight, estimate_daylight
+from .weather_freshness import async_track_weather, weather_status
 from .window_daylight import (
     WeatherWeights,
     WindowDaylight,
@@ -295,10 +296,18 @@ _WINDOW_TUNING_DEFAULTS = {
 }
 
 _AMBIENT_MODES = ("ambient", "virtual")
-_AMBIENT_OPTIONS = {
+_PREVIEW_MODES = (*_AMBIENT_MODES, "windows")
+_PREVIEW_OPTIONS = {
     CONF_WEATHER_ENTITY,
     CONF_DAYLIGHT_MODE,
-    CONF_DAYLIGHT_WEATHER_CURVE,
+    *_WINDOW_TUNING_DEFAULTS,
+    CONF_DAYLIGHT_CALIBRATION,
+    CONF_DAYLIGHT_FALLBACK_FACTOR,
+    CONF_DAYLIGHT_MAX_FACTOR,
+    CONF_DAYLIGHT_MIN_FACTOR,
+    CONF_DAYLIGHT_REDUCTION,
+    CONF_DAYLIGHT_RESPONSE_DOWN,
+    CONF_DAYLIGHT_RESPONSE_UP,
     CONF_DAYLIGHT_APPLY_TO_PROFILE,
     CONF_DAYLIGHT_FACADES,
     CONF_AMBIENT_BASE_BRIGHTNESS,
@@ -586,13 +595,30 @@ async def handle_change_switch_settings(
     if changed <= comparisons and (changed or comparisons.intersection(data)):
         switch.async_write_ha_state()
         return
+    current = switch._current_settings
+
+    def preview(settings: dict[str, Any]) -> bool:
+        return (
+            settings[CONF_DAYLIGHT_MODE] in _PREVIEW_MODES
+            and not settings[CONF_DAYLIGHT_APPLY_TO_PROFILE]
+        )
+
+    def ordinary(settings: dict[str, Any]) -> bool:
+        return (
+            settings[CONF_DAYLIGHT_MODE] == "simple"
+            and not settings[CONF_WEATHER_ENTITY]
+        )
+
     if (
-        switch._ambient_weights is not None
-        and not switch._current_settings[CONF_DAYLIGHT_APPLY_TO_PROFILE]
-        and changed <= _AMBIENT_OPTIONS | comparisons
-        and _AMBIENT_OPTIONS.intersection(data)
+        changed <= _PREVIEW_OPTIONS | comparisons
+        and (_PREVIEW_OPTIONS.intersection(data) or changed)
+        and (
+            (preview(current) and (preview(previous) or ordinary(previous)))
+            or (preview(previous) and ordinary(current))
+        )
     ):
-        # Previewing an endpoint must not reset control or force a light command.
+        # An observation-only change must not cancel an ongoing transition.
+        # Switching an applied model on or off still uses normal AL adaptation.
         switch.async_write_ha_state()
         return
     switch._expand_light_groups()
@@ -613,8 +639,8 @@ async def handle_change_switch_settings(
             force=True,
         )
     elif (
-        switch._ambient_weights is not None
-        or previous[CONF_DAYLIGHT_MODE] in _AMBIENT_MODES
+        current[CONF_DAYLIGHT_MODE] in _PREVIEW_MODES
+        or previous[CONF_DAYLIGHT_MODE] in _PREVIEW_MODES
     ):
         switch.async_write_ha_state()
 
@@ -867,6 +893,14 @@ def _is_light_group(state: State) -> bool:
         "is_hue_group",
         False,
     )
+
+
+def _current_weather(hass: HomeAssistant, entity_id: str | None) -> State | None:
+    """Use the same weather eligibility rules in live profiles and previews."""
+    if not entity_id:
+        return None
+    state = hass.states.get(entity_id)
+    return state if weather_status(state, dt_util.utcnow()) == "current" else None
 
 
 def _supported_features(state: State) -> set[str]:
@@ -1542,11 +1576,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         )
         elevation = finite_number(solar.get("elevation"))
         azimuth = finite_number(solar.get("azimuth"))
-        weather = (
-            self.hass.states.get(self._weather_entity) if self._weather_entity else None
-        )
-        if weather is not None and weather.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-            weather = None
+        weather = _current_weather(self.hass, self._weather_entity)
         rising = solar.get("rising")
         return (
             elevation if elevation is not None and -90 <= elevation <= 90 else None,
@@ -1692,12 +1722,11 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if model is None or self._weather_entity is None:
             return False
         sun = self.hass.states.get("sun.sun")
-        weather = self.hass.states.get(self._weather_entity)
+        weather = _current_weather(self.hass, self._weather_entity)
         if (
             sun is None
             or sun.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
             or weather is None
-            or weather.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
         ):
             return False
         try:
@@ -1749,7 +1778,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             model = self._window
 
             @callback
-            def window_input_changed(_: Event[EventStateChangedData]) -> None:
+            def window_input_changed(
+                _: Event[EventStateChangedData] | None = None,
+            ) -> None:
                 if (
                     self._window is model
                     and self._weather_attached
@@ -1758,31 +1789,41 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                     # Publish the two factors, without triggering a light adaptation.
                     self.async_write_ha_state()
 
-            self._remove_weather_listener = async_track_state_change_event(
+            remove_sun = async_track_state_change_event(
                 self.hass,
-                [self._weather_entity, "sun.sun"],
+                "sun.sun",
                 window_input_changed,
             )
+            remove_weather = async_track_weather(
+                self.hass,
+                self._weather_entity,
+                window_input_changed,
+            )
+
+            @callback
+            def unbind() -> None:
+                remove_sun()
+                remove_weather()
+
+            self._remove_weather_listener = unbind
             self._sample_window()
             return
 
         weather = self._weather
 
-        def update(state: State | None, when: datetime.datetime) -> None:
+        @callback
+        def weather_changed() -> None:
+            # Record weather only. Normal AL updates own all light commands.
+            state = _current_weather(self.hass, self._weather_entity)
             transmission = (
                 sky_transmission(state.state, state.attributes.get("cloud_coverage"))
                 if state is not None
                 else None
             )
-            weather.update(transmission, when)
+            weather.update(transmission, dt_util.utcnow())
 
-        @callback
-        def weather_changed(event: Event[EventStateChangedData]) -> None:
-            # Record weather only. Normal AL updates own all light commands.
-            update(event.data.get("new_state"), event.time_fired)
-
-        update(self.hass.states.get(self._weather_entity), dt_util.utcnow())
-        self._remove_weather_listener = async_track_state_change_event(
+        weather_changed()
+        self._remove_weather_listener = async_track_weather(
             self.hass,
             self._weather_entity,
             weather_changed,
@@ -1803,7 +1844,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         """Publish changes without adapting lights outside the normal AL cycle."""
 
         @callback
-        def refresh(_: Event[EventStateChangedData] | datetime.datetime) -> None:
+        def refresh(
+            _: Event[EventStateChangedData] | datetime.datetime | None = None,
+        ) -> None:
             if self._ambient_weights is not weights or not self._weather_attached:
                 return
             if weights.virtual is not None:
@@ -1815,10 +1858,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             ):
                 self.async_write_ha_state()
 
-        sources = ["sun.sun"]
+        remove = [async_track_state_change_event(self.hass, "sun.sun", refresh)]
         if self._weather_entity:
-            sources.append(self._weather_entity)
-        remove = [async_track_state_change_event(self.hass, sources, refresh)]
+            remove.append(async_track_weather(self.hass, self._weather_entity, refresh))
         smoothing = 0
         if weights.virtual is not None:
             self._sample_virtual(weights.virtual)

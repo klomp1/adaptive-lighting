@@ -9,9 +9,11 @@ import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import SupportsResponse, callback
+from homeassistant.util import dt as dt_util
 
 from . import const
 from .switch import ambient_target, async_check_read, async_profile_for_read
+from .weather_freshness import weather_status
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
@@ -87,6 +89,11 @@ async def _explain(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
         "adapt_color": switch.adapt_color_switch.is_on,
         "sun": {"elevation": elevation, "azimuth": azimuth, "rising": rising},
         "weather": weather.state if weather is not None else None,
+        "weather_status": (
+            weather_status(hass.states.get(switch._weather_entity), dt_util.utcnow())
+            if switch._weather_entity
+            else "not_configured"
+        ),
         "current_target": {
             key: current[key]
             for key in (
@@ -112,6 +119,7 @@ async def _explain(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
         result.update(
             preview=not settings[const.CONF_DAYLIGHT_APPLY_TO_PROFILE],
             daylight_factor=switch._window_factor(),
+            daylight_raw_factor=switch._window.raw,
         )
     elif switch._sun_light_settings.daylight_factor is not None:
         result.update(daylight_factor=switch._daylight_factor())

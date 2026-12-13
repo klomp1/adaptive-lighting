@@ -16,7 +16,7 @@
 
 **Ambient Light Control (ALC)**
 
-Test version `1.35.1-mc.4.alc.8` combines the tagged
+Release candidate [`1.35.1-mc.4.alc.9`](ALC.md) combines the tagged
 [mc.4 brightness and multicast controls](MULTICAST.md) with optional
 per-profile daylight compensation. ALC estimates the light available in a room
 from the sun, window directions and current weather, then adjusts the lighting
@@ -77,6 +77,18 @@ Filters start at local midnight and advance in one-minute increments using
 the site's solar position. A simulated day can therefore differ from a
 running installation with earlier filter history or other reporting intervals.
 No light commands, configuration updates or live filter changes are made.
+
+**What happens if a source stops reporting**
+
+`adaptive_lighting.explain` includes `weather_status`. A Home Assistant
+report remains current for three hours. A repeat of the same values
+renews the deadline. This checks when Home Assistant last reported the
+entity. It cannot determine when the provider measured the conditions.
+Restored placeholder states are ignored. Missing, stale and unavailable
+weather follow the same fallback as a disconnected provider. Simple
+holds and fades, Windows holds its last valid factor, Ambient drops the
+weather terms, and Virtual estimates daylight under a clear sky. For
+a simulation with `weather: current`, a fresh source is required.
 
 **Start with a preset**
 

@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import astral.sun
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -18,7 +18,13 @@ from homeassistant.util import dt as dt_util
 from . import const
 from .ambient import AmbientWeights, ambient_adjustment
 from .daylight import sky_transmission
-from .switch import ambient_target, async_check_read, async_profile_for_read, validate
+from .switch import (
+    _current_weather,
+    ambient_target,
+    async_check_read,
+    async_profile_for_read,
+    validate,
+)
 from .virtual_daylight import VirtualDaylight, estimate_daylight
 from .window_daylight import (
     WeatherWeights,
@@ -101,9 +107,9 @@ async def _weather(
         msg = "Current weather requires a configured weather entity"
         raise ServiceValidationError(msg)
     await async_check_read(hass, call, entity_id)
-    state = hass.states.get(entity_id)
-    if state is None or state.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        msg = "Current weather is unavailable. Choose a fixed weather scenario"
+    state = _current_weather(hass, entity_id)
+    if state is None:
+        msg = "Current weather is missing, stale or unavailable. Choose a fixed weather scenario"
         raise ServiceValidationError(msg)
     return _Weather(
         state.state,
