@@ -123,6 +123,7 @@ from .const import (
     ATTR_ADAPT_COLOR,
     ATTR_ADAPTIVE_LIGHTING_MANAGER,
     CONF_ADAPT_DELAY,
+    CONF_ADAPT_ON_CHANGE,
     CONF_ADAPT_ONLY_ON_BARE_TURN_ON,
     CONF_ADAPT_UNTIL_SLEEP,
     CONF_AUTORESET_CONTROL,
@@ -154,6 +155,7 @@ from .const import (
     CONF_MIN_SUNRISE_TIME,
     CONF_MIN_SUNSET_TIME,
     CONF_MULTI_LIGHT_INTERCEPT,
+    CONF_NORMALIZE_TANH,
     CONF_ONLY_ONCE,
     CONF_PREFER_RGB_COLOR,
     CONF_RESET_MANUAL_CONTROL_ON_SLEEP_MODE_CHANGE,
@@ -176,6 +178,7 @@ from .const import (
     CONF_USE_DEFAULTS,
     CONF_USE_XY_FOR_COLOR_TEMP,
     CONF_ZWAVE_MULTICAST,
+    DEFAULT_ADAPT_ON_CHANGE,
     DEFAULT_BRIGHTNESS_TOLERANCE,
     DEFAULT_DETECT_COLOR_MODE_CHANGES,
     DEFAULT_INTENSITY,
@@ -451,7 +454,8 @@ async def handle_change_switch_settings(
     """Allows HASS to change config values via a service call."""
     if not isinstance(switch, AdaptiveSwitch):
         return
-    data = service_call.data
+    data = dict(service_call.data)
+    adapt_on_change = data.pop(CONF_ADAPT_ON_CHANGE, DEFAULT_ADAPT_ON_CHANGE)
     which = data.get(CONF_USE_DEFAULTS, "current")
     if which == "current":  # use whatever we're already using.
         defaults = switch._current_settings  # pylint: disable=protected-access
@@ -479,13 +483,27 @@ async def handle_change_switch_settings(
         switch.async_write_ha_state()
         return
     switch._expand_light_groups()
-    if switch.is_on:
+    # The profile interval is fixed at setup. Only split delay can change
+    # the cadence here. A new curve must not postpone the next scheduled tick.
+    if switch.is_on and CONF_SEND_SPLIT_DELAY in changed:
         switch._update_time_interval_listener()
 
     _LOGGER.debug(
         "Called 'adaptive_lighting.change_switch_settings' service with '%s'",
         data,
     )
+
+    if not adapt_on_change:
+        # Publish the current reference even for a calculation-only profile.
+        # Do not dispatch, cancel a fade or discard the last actual command.
+        # Sleep mode changes have their own listener and transition duration.
+        if switch.is_on:
+            switch._settings = switch._sun_light_settings.get_settings(
+                switch.sleep_mode_switch.is_on,
+                transition=None,
+            )
+        switch.async_write_ha_state()
+        return
 
     switch.manager.reset(*switch.lights, reset_manual_control=False)
     if switch.is_on:
@@ -670,7 +688,7 @@ def validate(
         changed_settings = {
             key: value
             for key, value in service_data.items()
-            if key not in (CONF_USE_DEFAULTS, ATTR_ENTITY_ID)
+            if key not in (CONF_USE_DEFAULTS, CONF_ADAPT_ON_CHANGE, ATTR_ENTITY_ID)
         }
         data.update(changed_settings)
     data = {key: replace_none_str(value) for key, value in data.items()}
@@ -1087,6 +1105,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         # Set in self._update_attrs_and_maybe_adapt_lights
         self._settings: dict[str, Any] = {}
+        self._sleep_dispatches = 0
 
         # Set and unset tracker in async_turn_on and async_turn_off
         self.remove_listeners: list[CALLBACK_TYPE] = []
@@ -1202,6 +1221,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             min_sunset_time=data[CONF_MIN_SUNSET_TIME],
             max_sunset_time=data[CONF_MAX_SUNSET_TIME],
             brightness_mode=data[CONF_BRIGHTNESS_MODE],
+            normalize_tanh=data[CONF_NORMALIZE_TANH],
             brightness_mode_time_dark=data[CONF_BRIGHTNESS_MODE_TIME_DARK],
             brightness_mode_time_light=data[CONF_BRIGHTNESS_MODE_TIME_LIGHT],
             color_temp_mode=data[CONF_COLOR_TEMP_MODE],
@@ -1521,6 +1541,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         now: Any = None,  # noqa: ARG002
     ) -> None:
         """Update the attributes and maybe adapt the lights."""
+        # A concurrent interval must not replace a sleep/wake command before
+        # it reaches the device and installs its per-light transition timer.
+        if self._sleep_dispatches:
+            return
         await self._update_attrs_and_maybe_adapt_lights(
             context=self.create_context("interval"),
             transition=self._transition,
@@ -1730,6 +1754,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         prefer_rgb_color: bool | None = None,
         force: bool = False,
     ) -> None:
+        if self._sleep_dispatches and is_our_context(context, "interval"):
+            return
         if (lock := self.manager.turn_off_locks.get(light)) and lock.locked():
             _LOGGER.debug("%s: '%s' is locked", self._name, light)
             return
@@ -2221,11 +2247,15 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             *self.lights,
             reset_manual_control=self._reset_manual_control_on_sleep_mode_change,
         )
-        await self._update_attrs_and_maybe_adapt_lights(
-            context=self.create_context("sleep", parent=event.context),
-            transition=self._sleep_transition,
-            force=True,
-        )
+        self._sleep_dispatches += 1
+        try:
+            await self._update_attrs_and_maybe_adapt_lights(
+                context=self.create_context("sleep", parent=event.context),
+                transition=self._sleep_transition,
+                force=True,
+            )
+        finally:
+            self._sleep_dispatches -= 1
 
     def fire_manual_control_event(
         self,

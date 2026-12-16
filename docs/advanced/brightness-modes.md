@@ -225,6 +225,8 @@ tanh:   y(x) = y_min + (y_max - y_min) * 0.5 * (tanh(a * (x - b)) + 1)
 
 Both outputs are clamped between the configured endpoints, even if those are inverted. The `tanh` fit passes through 5% and 95% of the range at the specified times (reversed at sunset), then continues toward the bounds outside the ramp window. If `x2 <= x1`, either mode switches immediately at the event instead of ramping.
 
+With `normalize_tanh: true`, brightness uses the fraction of the ramp completed, `p = clamp((f(x) - 0.05) / 0.90, 0, 1)`, where `f(x)` is the increasing tanh fraction. The result is `y1 + p * (y2 - y1)` for either event. This keeps the midpoint and reaches both endpoints exactly. The default is `false`. Color temperature keeps the original curve.
+
 <details markdown="1">
 <summary>How the tanh coefficients are calculated</summary>
 

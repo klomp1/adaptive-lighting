@@ -220,6 +220,11 @@ DOCS[CONF_BRIGHTNESS_MODE] = (
     "Brightness mode to use. Possible values are `default`, `linear`, and `tanh` "
     "(uses `brightness_mode_time_dark` and `brightness_mode_time_light`). 📈"
 )
+CONF_NORMALIZE_TANH, DEFAULT_NORMALIZE_TANH = "normalize_tanh", False
+DOCS[CONF_NORMALIZE_TANH] = (
+    "Scale the `tanh` brightness curve to reach the configured limits "
+    "at the start and end of each ramp. Only affects brightness in `tanh` mode."
+)
 CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK = (
     "brightness_mode_time_dark",
     900,
@@ -409,6 +414,11 @@ SERVICE_APPLY = "apply"
 CONF_TURN_ON_LIGHTS = "turn_on_lights"
 DOCS[CONF_TURN_ON_LIGHTS] = "Whether to turn on lights that are currently off. 🔆"
 SERVICE_CHANGE_SWITCH_SETTINGS = "change_switch_settings"
+CONF_ADAPT_ON_CHANGE, DEFAULT_ADAPT_ON_CHANGE = "adapt_on_change", True
+DOCS[CONF_ADAPT_ON_CHANGE] = (
+    "Set to `false` to update the profile without immediately adjusting lights. "
+    "Applies to this call only and defaults to `true`."
+)
 CONF_USE_DEFAULTS = "use_defaults"
 DOCS[CONF_USE_DEFAULTS] = (
     "Sets the default values not specified in this service call. Options: "
@@ -547,6 +557,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
             ),
         ),
     ),
+    (CONF_NORMALIZE_TANH, DEFAULT_NORMALIZE_TANH, bool),
     (CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK, int),
     (CONF_BRIGHTNESS_MODE_TIME_LIGHT, DEFAULT_BRIGHTNESS_MODE_TIME_LIGHT, int),
     (
@@ -705,6 +716,7 @@ def change_switch_settings_schema() -> dict[str | vol.Marker, Any]:
     """Return the schema for the change_switch_settings service."""
     args: dict[str | vol.Marker, Any] = {
         vol.Optional(CONF_USE_DEFAULTS, default="current"): cv.string,
+        vol.Optional(CONF_ADAPT_ON_CHANGE, default=DEFAULT_ADAPT_ON_CHANGE): bool,
     }
     # Modifying these after init isn't possible
     skip = (CONF_INTERVAL, CONF_NAME, CONF_LIGHTS)

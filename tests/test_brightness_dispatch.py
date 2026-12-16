@@ -562,6 +562,162 @@ async def test_sleep_transition_respects_tolerance(hass, dispatch):
     assert switch.manager.is_transition_timer_running(lights[1].entity_id)
 
 
+async def _change(hass, switch, **settings):
+    await hass.services.async_call(
+        DOMAIN,
+        SERVICE_CHANGE_SWITCH_SETTINGS,
+        {ATTR_ENTITY_ID: switch.entity_id, **settings},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+async def test_interval_does_not_supersede_pending_sleep(hass, dispatch, monkeypatch):
+    """An interval between sleep activation and send must not replace the fade."""
+    switch, (light,), groups, _ = await dispatch(
+        (64,),
+        sleep_brightness=1,
+        sleep_transition=10,
+        transition=120,
+    )
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+    execute = switch._execute_adaptation_calls
+
+    async def delayed(data):
+        if data.force:
+            waiting.set()
+            await release.wait()
+        await execute(data)
+
+    monkeypatch.setattr(switch, "_execute_adaptation_calls", delayed)
+    try:
+        await hass.services.async_call(
+            "switch",
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: switch.sleep_mode_switch.entity_id},
+            blocking=True,
+        )
+        await waiting.wait()
+        await switch._async_update_at_interval_action()
+        assert not light.commands
+    finally:
+        release.set()
+    await hass.async_block_till_done()
+    assert light.commands == [{ATTR_BRIGHTNESS: 3, ATTR_TRANSITION: 10}]
+    assert not groups
+    assert not switch._sleep_dispatches
+
+
+async def test_defer_settings_until_regular_multicast(hass, dispatch):
+    """Publish the new target now and use the existing interval for delivery."""
+    switch, lights, groups, _ = await dispatch(
+        (39, 39, 0),
+        zwave_multicast=True,
+        include_config_in_attributes=True,
+        brightness_tolerance=4,
+    )
+    before = switch.remove_interval
+    await _change(
+        hass,
+        switch,
+        adapt_on_change=False,
+        normalize_tanh=True,
+        min_brightness=10,
+        max_brightness=10,
+        initial_transition=1,
+    )
+    state = hass.states.get(switch.entity_id)
+    assert state.attributes["brightness_pct"] == 10
+    assert state.attributes["configuration"]["normalize_tanh"] is True
+    assert switch._sun_light_settings.normalize_tanh is True
+    assert "adapt_on_change" not in state.attributes["configuration"]
+    assert "adapt_on_change" not in switch._current_settings
+    assert switch.remove_interval is before
+    assert not groups
+    assert all(not light.commands for light in lights)
+
+    await switch._async_update_at_interval_action()
+    await hass.async_block_till_done()
+    assert _multicast_targets(groups) == [{light.entity_id for light in lights[:2]}]
+    assert groups[0]["value"] == 10
+    assert groups[0]["options"] == {"transitionDuration": "55s"}
+    assert all(not light.commands for light in lights)
+    assert hass.states.is_state(lights[2].entity_id, STATE_OFF)
+
+
+async def test_defer_is_per_call_and_only_cadence_changes_rearm(hass, dispatch):
+    """Restore the default on the next call, with no changes to initial dimming."""
+    switch, (light,), _, _ = await dispatch((39,))
+    before = switch.remove_interval
+    await _change(
+        hass,
+        switch,
+        adapt_on_change=False,
+        initial_transition=1,
+        send_split_delay=250,
+    )
+    assert switch.remove_interval is not before
+    assert not light.commands
+    updated = switch.remove_interval
+    await _change(hass, switch, min_brightness=10, max_brightness=10)
+    assert light.commands == [{ATTR_BRIGHTNESS: 26, ATTR_TRANSITION: 1}]
+    assert switch.remove_interval is updated
+
+
+@pytest.mark.parametrize("duration", [1800, 2700, 3600, 6300])
+async def test_sleep_fade_survives_deferred_profile_updates(hass, dispatch, duration):
+    """Go directly from the last reported level to sleep, then leave it alone."""
+    switch, (light,), groups, clock = await dispatch(
+        (16,),
+        brightness_tolerance=4,
+        zwave_multicast=True,
+    )
+    await _change(
+        hass,
+        switch,
+        adapt_on_change=False,
+        min_brightness=5,
+        max_brightness=5,
+        initial_transition=1,
+        sleep_transition=duration,
+        sleep_brightness=1,
+    )
+    assert not light.commands
+    await hass.services.async_call(
+        "switch",
+        SERVICE_TURN_ON,
+        {ATTR_ENTITY_ID: switch.sleep_mode_switch.entity_id},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    assert light.commands == [{ATTR_BRIGHTNESS: 3, ATTR_TRANSITION: duration}]
+    manager = switch.manager
+    entity = light.entity_id
+    timer = manager.transition_timers[entity].task
+    baseline = manager.last_service_data[entity]
+    await clock.advance(60)
+    await _change(
+        hass,
+        switch,
+        adapt_on_change=False,
+        max_brightness=20,
+        sleep_transition=30,
+        transition=30,
+        normalize_tanh=True,
+    )
+    await switch._async_update_at_interval_action()
+    await hass.async_block_till_done()
+    assert hass.states.get(switch.entity_id).attributes["brightness_pct"] == 1
+    assert manager.transition_timers[entity].task is timer
+    assert manager.last_service_data[entity] is baseline
+    assert manager.is_transition_timer_running(entity)
+    assert len(light.commands) == 1
+    assert not groups
+    await clock.advance(duration - 59)
+    assert not manager.is_transition_timer_running(entity)
+
+
 @pytest.mark.parametrize(
     ("before", "after", "levels", "next_group_count"),
     [

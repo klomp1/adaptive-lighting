@@ -64,6 +64,7 @@
               "max_sunset_time": "max_sunset_time",
               "sunset_offset": "sunset_offset",
               "brightness_mode": "brightness_mode",
+              "normalize_tanh": "normalize_tanh: Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.",
               "brightness_mode_time_dark": "brightness_mode_time_dark",
               "brightness_mode_time_light": "brightness_mode_time_light",
               "color_temp_mode": "color_temp_mode",
@@ -181,11 +182,19 @@
     },
     "change_switch_settings": {
       "name": "change_switch_settings",
-      "description": "Change any settings you'd like in the switch. All options here are the same as in the config flow.",
+      "description": "Update the running profile until the next reload or restart.",
       "fields": {
         "use_defaults": {
           "description": "Sets the default values not specified in this service call. Options: \"current\" (default, retains current values), \"factory\" (resets to documented defaults), or \"configuration\" (reverts to switch config defaults). ⚙️",
           "name": "use_defaults"
+        },
+        "adapt_on_change": {
+          "description": "Set to `false` to update the profile without immediately adjusting lights. Applies to this call only and defaults to `true`.",
+          "name": "adapt_on_change"
+        },
+        "normalize_tanh": {
+          "description": "Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.",
+          "name": "normalize_tanh"
         },
         "zwave_multicast": {
           "description": "Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",
