@@ -86,6 +86,12 @@ change_switch_settings:
       default: true
       selector:
         boolean: null
+    sync_group:
+      description: Profiles with the same group name and effective interval (including `send_split_delay`) share a timer and calculation time. Each profile keeps its own settings. Leave blank for independent updates.
+      example: shared
+      required: false
+      selector:
+        text: null
     normalize_tanh:
       description: Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.
       required: false

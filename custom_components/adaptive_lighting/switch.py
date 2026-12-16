@@ -9,7 +9,7 @@ import inspect
 import logging
 import zoneinfo
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from functools import partial
 from itertools import chain
@@ -171,6 +171,7 @@ from .const import (
     CONF_SUNRISE_TIME,
     CONF_SUNSET_OFFSET,
     CONF_SUNSET_TIME,
+    CONF_SYNC_GROUP,
     CONF_TAKE_OVER_CONTROL,
     CONF_TAKE_OVER_CONTROL_MODE,
     CONF_TRANSITION,
@@ -470,34 +471,42 @@ async def handle_change_switch_settings(
     previous = switch._current_settings
     # Copy the defaults before updating settings.
     switch._set_changeable_settings(data=data, defaults=deepcopy(defaults))
-    # Comparison settings do not change the target. A forced adaptation here
-    # can cancel a pending transition and discard the last real command when
-    # the new tolerance filters its replacement. Apply them on the next tick.
-    comparisons = {CONF_BRIGHTNESS_TOLERANCE, CONF_MANUAL_BRIGHTNESS_THRESHOLD}
+    # Changing only membership or comparisons must never cut a fade short.
+    passive = {
+        CONF_BRIGHTNESS_TOLERANCE,
+        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+        CONF_SYNC_GROUP,
+    }
     changed = {
         key
         for key in previous.keys() | switch._current_settings.keys()
         if previous.get(key) != switch._current_settings.get(key)
     }
-    if changed <= comparisons and (changed or comparisons.intersection(data)):
+    # Joining a timer or changing cadence is independent of changing a curve.
+    rescheduled = switch.is_on and bool(
+        changed & {CONF_SEND_SPLIT_DELAY, CONF_SYNC_GROUP},
+    )
+    if rescheduled:
+        switch._update_time_interval_listener()
+    if changed <= passive and (changed or passive.intersection(data)):
         switch.async_write_ha_state()
         return
     switch._expand_light_groups()
-    # The profile interval is fixed at setup. Only split delay can change
-    # the cadence here. A new curve must not postpone the next scheduled tick.
-    if switch.is_on and CONF_SEND_SPLIT_DELAY in changed:
-        switch._update_time_interval_listener()
 
     _LOGGER.debug(
         "Called 'adaptive_lighting.change_switch_settings' service with '%s'",
         data,
     )
 
+    if switch._sync_timer is not None and not rescheduled:
+        # The automation can apply profiles in separate service calls. Refresh
+        # references together, without commanding lights belonging to peers.
+        switch._sync_timer.refresh()
     if not adapt_on_change:
         # Publish the current reference even for a calculation-only profile.
         # Do not dispatch, cancel a fade or discard the last actual command.
         # Sleep mode changes have their own listener and transition duration.
-        if switch.is_on:
+        if switch.is_on and switch._sync_timer is None:
             switch._settings = switch._sun_light_settings.get_settings(
                 switch.sleep_mode_switch.is_on,
                 transition=None,
@@ -1045,6 +1054,99 @@ def _attributes_have_changed(
     return changed_attributes
 
 
+@dataclass(frozen=True, slots=True)
+class _SyncTarget:
+    """One profile's reference, independent of transient turn-on commands."""
+
+    at: datetime.datetime
+    values: dict[str, Any]
+    context: Context | None
+
+
+class _SyncTimer:
+    """One interval for this HA instance, group name and effective cadence."""
+
+    def __init__(
+        self,
+        manager: AdaptiveLightingManager,
+        key: tuple[str, timedelta],
+    ) -> None:
+        self.manager = manager
+        self.key = key
+        self.members: dict[str, AdaptiveSwitch] = {}
+        self._cancel = async_track_time_interval(
+            manager.hass,
+            action=self.async_tick,
+            interval=key[1],
+        )
+
+    def join(self, switch: AdaptiveSwitch) -> CALLBACK_TYPE:
+        """Join an existing schedule without shifting the next tick."""
+        entry_id = switch._config_entry.entry_id
+        self.members[entry_id] = switch
+        switch._sync_timer = self
+        self.refresh()
+
+        @callback
+        def leave() -> None:
+            if self.members.get(entry_id) is not switch:
+                return
+            del self.members[entry_id]
+            if switch._sync_target is not None:
+                switch._settings = switch._sync_target.values
+            switch._sync_timer = None
+            switch._sync_target = None
+            if not self.members:
+                self._cancel()
+                self.manager.sync_timers.pop(self.key, None)
+
+        return leave
+
+    def refresh(
+        self,
+        now: datetime.datetime | None = None,
+        *,
+        periodic: bool = False,
+    ) -> list[tuple[AdaptiveSwitch, _SyncTarget]]:
+        """Publish references in one event-loop turn, before any device I/O."""
+        instant = dt_util.as_utc(now) if now is not None else dt_util.utcnow()
+        ready = []
+        for switch in tuple(self.members.values()):
+            if switch._removed or not switch.is_on:
+                continue
+            at = instant
+            if periodic:
+                at += timedelta(seconds=switch._transition)
+            try:
+                values = switch._sun_light_settings.brightness_and_color(
+                    at,
+                    switch.sleep_mode_switch.is_on,
+                )
+                target = _SyncTarget(
+                    at,
+                    values,
+                    switch.create_context("interval") if periodic else None,
+                )
+                switch._sync_target = target
+                switch.async_write_ha_state()
+            except Exception:
+                # A faulty profile must not stop the other members.
+                _LOGGER.exception("Unable to refresh %s", switch.entity_id)
+                continue
+            ready.append((switch, target))
+        return ready
+
+    async def async_tick(self, now: datetime.datetime | None = None) -> None:
+        """Dispatch independently after sampling all profiles at the same time."""
+        if self.manager.hass.is_stopping or not self.members:
+            return
+        ready = self.refresh(now, periodic=True)
+        if ready:
+            await asyncio.gather(
+                *(switch._async_dispatch_sync_target(target) for switch, target in ready),
+            )
+
+
 class AdaptiveSwitch(SwitchEntity, RestoreEntity):
     """Representation of a Adaptive Lighting switch."""
 
@@ -1106,6 +1208,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         # Set in self._update_attrs_and_maybe_adapt_lights
         self._settings: dict[str, Any] = {}
         self._sleep_dispatches = 0
+        self._sync_timer: _SyncTimer | None = None
+        self._sync_target: _SyncTarget | None = None
 
         # Set and unset tracker in async_turn_on and async_turn_off
         self.remove_listeners: list[CALLBACK_TYPE] = []
@@ -1157,6 +1261,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._transition: int = data[CONF_TRANSITION]
         self._adapt_delay = data[CONF_ADAPT_DELAY]
         self._send_split_delay = data[CONF_SEND_SPLIT_DELAY]
+        self._sync_group = data[CONF_SYNC_GROUP]
         self._take_over_control = data[CONF_TAKE_OVER_CONTROL]
         if not data[CONF_TAKE_OVER_CONTROL] and (
             data[CONF_DETECT_NON_HA_CHANGES]
@@ -1399,6 +1504,14 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             + timedelta(seconds=processing_overhead_time)
         )
 
+        if self._sync_group:
+            key = (self._sync_group, adaptation_interval)
+            timer = self.manager.sync_timers.get(key)
+            if timer is None:
+                timer = self.manager.sync_timers[key] = _SyncTimer(self.manager, key)
+            self.remove_interval = timer.join(self)
+            return
+
         @callback
         def _start_periodic_listener(_now: datetime.datetime | None = None) -> None:
             self.remove_interval = async_track_time_interval(
@@ -1481,7 +1594,11 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             if self.manager.manual_control.get(light, LightControlAttributes.NONE)
             & LightControlAttributes.COLOR
         ]
-        extra_state_attributes.update(self._settings)
+        # A single lamp turning on can use its own short transition. Keep
+        # the public group reference independent of that command.
+        extra_state_attributes.update(
+            self._sync_target.values if self._sync_target else self._settings,
+        )
         timers = self.manager.auto_reset_manual_control_timers
         extra_state_attributes["autoreset_time_remaining"] = {
             light: time
@@ -1538,9 +1655,12 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
     async def _async_update_at_interval_action(
         self,
-        now: Any = None,  # noqa: ARG002
+        now: datetime.datetime | None = None,
     ) -> None:
         """Update the attributes and maybe adapt the lights."""
+        if self._sync_timer is not None:
+            await self._sync_timer.async_tick(now)
+            return
         # A concurrent interval must not replace a sleep/wake command before
         # it reaches the device and installs its per-light transition timer.
         if self._sleep_dispatches:
@@ -1549,6 +1669,22 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             context=self.create_context("interval"),
             transition=self._transition,
             force=False,
+        )
+
+    async def _async_dispatch_sync_target(self, target: _SyncTarget) -> None:
+        """Reject ticks superseded by a switch change, unload or newer sample."""
+        if (
+            self._sync_target is not target
+            or self._sleep_dispatches
+            or self._removed
+            or not self.is_on
+            or self.hass.is_stopping
+        ):
+            return
+        assert target.context is not None
+        await self._update_attrs_and_maybe_adapt_lights(
+            context=target.context,
+            transition=self._transition,
         )
 
     async def prepare_adaptation_data(
@@ -1589,10 +1725,15 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             return None
 
         # Keep the profile settings independent of individual light capabilities.
-        self._settings = self._sun_light_settings.get_settings(
-            self.sleep_mode_switch.is_on,
-            transition,
-        )
+        if self._sync_target is not None and is_our_context(context, "interval"):
+            if self._sync_target.context is not context:
+                return None
+            self._settings = self._sync_target.values
+        else:
+            self._settings = self._sun_light_settings.get_settings(
+                self.sleep_mode_switch.is_on,
+                transition,
+            )
 
         # Build service data.
         service_data: dict[str, Any] = {ATTR_ENTITY_ID: light}
@@ -1737,10 +1878,20 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             if planckian_xy and settings["force_rgb_color"]:
                 # Blending requires RGB, but only native XY recipients use the
                 # Planckian white point as the starting color.
-                settings = replace(
+                xy_profile = replace(
                     self._sun_light_settings,
                     use_xy_for_color_temp=True,
-                ).get_settings(self.sleep_mode_switch.is_on, transition)
+                )
+                if self._sync_target and settings is self._sync_target.values:
+                    settings = xy_profile.brightness_and_color(
+                        self._sync_target.at,
+                        self.sleep_mode_switch.is_on,
+                    )
+                else:
+                    settings = xy_profile.get_settings(
+                        self.sleep_mode_switch.is_on,
+                        transition,
+                    )
             return {ATTR_RGB_COLOR: settings["rgb_color"]}
         return {}
 
@@ -1890,6 +2041,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if value == self._intensity:
             return
         self._set_intensity(value)
+        if self._sync_timer is not None:
+            self._sync_timer.refresh()
         if adapt and self.is_on and not self.sleep_mode_switch.is_on:
             await self._update_attrs_and_maybe_adapt_lights(
                 context=self.create_context("intensity"),
@@ -1948,13 +2101,17 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             force,
         )
         assert self.is_on
-        self._settings.update(
-            self._sun_light_settings.get_settings(
+        if self._sync_target is not None and is_our_context(context, "interval"):
+            if self._sync_target.context is not context:
+                return
+            # The timer has already published this immutable-in-use sample.
+            self._settings = self._sync_target.values
+        else:
+            self._settings = self._sun_light_settings.get_settings(
                 self.sleep_mode_switch.is_on,
                 transition,
-            ),
-        )
-        self.async_write_ha_state()
+            )
+            self.async_write_ha_state()
 
         if self._only_once and not (force or intensity_changed):
             return
@@ -2249,6 +2406,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         )
         self._sleep_dispatches += 1
         try:
+            if self._sync_timer is not None:
+                self._sync_timer.refresh()
             await self._update_attrs_and_maybe_adapt_lights(
                 context=self.create_context("sleep", parent=event.context),
                 transition=self._sleep_transition,
@@ -2373,6 +2532,7 @@ class AdaptiveLightingManager:
         """Initialize the AdaptiveLightingManager that is shared among all switches."""
         assert hass is not None
         self.hass = hass
+        self.sync_timers: dict[tuple[str, timedelta], _SyncTimer] = {}
         self.lights: set[str] = set()
         self.departing_switches: dict[str, AdaptiveSwitch] = {}
 

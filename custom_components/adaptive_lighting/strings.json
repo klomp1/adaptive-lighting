@@ -47,6 +47,7 @@
             "name": "Advanced settings",
             "description": "Additional settings for fine-tuning Adaptive Lighting.",
             "data": {
+              "sync_group": "sync_group",
               "initial_transition": "initial_transition",
               "prefer_rgb_color": "prefer_rgb_color: Whether to prefer RGB color adjustment over light color temperature when possible. 🌈",
               "use_xy_for_color_temp": "use_xy_for_color_temp: Send CIE `xy_color` on the Planckian locus instead of `rgb_color` for color temperature adaptation on lights that support `xy` but not `color_temp`. Ignored when `prefer_rgb_color` is enabled or when using the RGB sleep color.",
@@ -92,6 +93,7 @@
               "expand_light_groups": "expand_light_groups: Expand light groups to their members (`true`, default). Set `false` to send commands to the group and track manual control for the group. Explicit member targets in services stay individual targets."
             },
             "data_description": {
+              "sync_group": "Profiles with the same group name and effective interval (including `send_split_delay`) share a timer and calculation time. Each profile keeps its own settings. Leave blank for independent updates.",
               "initial_transition": "Duration of the first transition when lights turn from `off` to `on` in seconds. ⏲️",
               "sleep_rgb_or_color_temp": "Use either `\"rgb_color\"` or `\"color_temp\"` in sleep mode. 🌙",
               "sleep_rgb_color": "RGB color in sleep mode (used when `sleep_rgb_or_color_temp` is \"rgb_color\"). 🌈",
@@ -191,6 +193,10 @@
         "adapt_on_change": {
           "description": "Set to `false` to update the profile without immediately adjusting lights. Applies to this call only and defaults to `true`.",
           "name": "adapt_on_change"
+        },
+        "sync_group": {
+          "description": "Profiles with the same group name and effective interval (including `send_split_delay`) share a timer and calculation time. Each profile keeps its own settings. Leave blank for independent updates.",
+          "name": "sync_group"
         },
         "normalize_tanh": {
           "description": "Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.",

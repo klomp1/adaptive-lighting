@@ -39,6 +39,7 @@
         "sections": {
           "advanced": {
             "data": {
+              "sync_group": "Synkroniseringsgruppe",
               "initial_transition": "Overgangstid ved tenning",
               "prefer_rgb_color": "'prefer_rgb_color': benytt rgb i stedet for fargetemperatur dersom det er mulig",
               "sleep_transition": "Overgangstid for søvnmodus",
@@ -65,6 +66,7 @@
               "include_config_in_attributes": "include_config_in_attributes: Vis alle valg som attributes på bryteren i Home Assistant når satt til `true`."
             },
             "data_description": {
+              "sync_group": "Profiler med samme gruppenavn og effektive intervall (inkludert `send_split_delay`) bruker en felles timer og beregner målene samtidig. Hver profil beholder sine egne innstillinger. La feltet stå tomt for uavhengige oppdateringer.",
               "initial_transition": "Varighet på første overgang når lysene endres fra `off` til `on` i sekunder.",
               "sleep_rgb_or_color_temp": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus.",
               "sleep_rgb_color": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")",
@@ -116,6 +118,10 @@
         "adapt_on_change": {
           "description": "Velg `false` for å oppdatere profilen uten å regulere lysene umiddelbart. Valget gjelder bare dette kallet. Standardverdien er `true`.",
           "name": "Reguler lysene ved endring"
+        },
+        "sync_group": {
+          "description": "Bruk samme gruppenavn og effektive intervall (inkludert `send_split_delay`) for å synkronisere periodiske beregninger. Angi en tom tekststreng for å forlate gruppen.",
+          "name": "Synkroniseringsgruppe"
         },
         "normalize_tanh": {
           "description": "Skaler tanh-kurven slik at den treffer grensene for lysstyrke ved starten og slutten av hver overgang. Gjelder bare lysstyrke i `tanh`-modus.",

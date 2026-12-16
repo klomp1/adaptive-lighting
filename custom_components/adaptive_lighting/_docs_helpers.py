@@ -45,6 +45,8 @@ def _type_to_str(type_: Any) -> str:  # noqa: PLR0911
         return "list of `entity_id`s"
     if type_ in (bool, int, float, str):
         return f"`{type_.__name__}`"
+    if isinstance(type_, selector.TextSelector):
+        return "`str`"
     if type_ == cv.boolean:
         return "bool"
     if isinstance(type_, vol.All):
@@ -70,7 +72,7 @@ def generate_config_markdown_table() -> str:
         row = {
             "Variable name": f"`{k}`",
             "Description": description,
-            "Default": f"`{default}`",
+            "Default": '`""`' if default == "" else f"`{default}`",
             "Type": _type_to_str(type_),
         }
         rows.append(row)

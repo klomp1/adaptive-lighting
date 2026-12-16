@@ -1,12 +1,57 @@
-# Adaptive Lighting 1.35.1-mc.5
+# Adaptive Lighting 1.35.1-mc.6
 
 This experimental fork of Adaptive Lighting v1.35.1 adds independent brightness
 settings for all light integrations. Z-Wave multicast remains optional and off
 by default. Existing profiles need no migration. Test on staging before deploying.
 
+## Synchronized profiles
+
+Use `sync_group` to give a reference profile and a profile with lights the
+same periodic timer. The group name is optional and case-sensitive. Leave it
+empty to keep the independent staggered schedule.
+
+```yaml
+adaptive_lighting:
+  - name: Example reference
+    lights: []
+    sync_group: example
+    interval: 59
+    transition: 55
+    send_split_delay: 0
+  - name: Example lights
+    lights:
+      - light.example
+    sync_group: example
+    interval: 59
+    transition: 55
+    send_split_delay: 0
+```
+
+Both profiles here share a timer every 59.5 seconds. Adaptive Lighting adds
+the split delay and 0.5 seconds of processing time to the configured interval.
+Profiles with different effective intervals keep separate timers even if their
+names for the group match. Joining an active group keeps its next scheduled
+tick. Disabling the last member cancels the timer.
+
+On each tick, the integration samples every member at the same time plus
+that member's transition. Both profiles in the example look 55 seconds ahead.
+Each publishes its own target before device I/O. Singlecast and multicast use
+that sample throughout dispatch. Individual turn-on and explicit apply commands
+can use shorter transitions without overwriting the shared reference.
+
+Equal brightness targets require equal curves, intensity, sleep state and
+transition settings. Group membership leaves manual control, light ownership,
+redundancy filters and Sleep Mode independent. A target can differ from the
+brightness reported by a dimmer during a fade.
+
+You can also set `sync_group` under **Advanced settings** or pass it to
+`adaptive_lighting.change_switch_settings`. Use `sync_group: ""` to leave.
+Changing just the group sends no light commands. When setting other options
+at the same time, use `adapt_on_change: false` to defer adjustments.
+
 ## Brightness curves and scheduled updates
 
-In mc.5, `normalize_tanh: true` makes a `tanh` brightness ramp start and end
+Since mc.5, `normalize_tanh: true` makes a `tanh` brightness ramp start and end
 at its configured levels. For example, a sunset from 87% to 10% now targets
 87%, 48.5% and 10% at the start, midpoint and end. The default is `false`.
 Linear ramps, color temperature and the Sleep Mode target are unchanged.
@@ -102,7 +147,7 @@ Filtering occurs before grouping. A lone remaining target uses singlecast.
 
 ## Install or upgrade through HACS
 
-Use this method only if mc.5 has been published in HACS. For a local build, use the manual steps below.
+Use this method only if mc.6 has been published in HACS. For a local build, use the manual steps below.
 
 1. Make a full Home Assistant backup and keep a copy off the host. Save any
    manually installed component outside `custom_components`. Both upstream
@@ -110,7 +155,7 @@ Use this method only if mc.5 has been published in HACS. For a local build, use 
    Do not remove integration entries or duplicate existing profiles.
 2. In HACS open **Custom repositories**, add
    `https://github.com/klomp1/adaptive-lighting` as **Integration** and open
-   the fork. Show prereleases or beta versions and select **1.35.1-mc.5**
+   the fork. Show prereleases or beta versions and select **1.35.1-mc.6**
    explicitly. Stop if HACS shows only upstream or the default branch.
 3. Download the selected version. Run `ha core check` before restarting Core.
    If the check fails, restore the previous files and configuration first.
@@ -120,7 +165,9 @@ Use this method only if mc.5 has been published in HACS. For a local build, use 
 
 ## Downgrade compatibility
 
-- Before returning to `1.35.1-mc.4`, remove `normalize_tanh` from YAML and actions,
+- Before returning to `1.35.1-mc.5`, remove `sync_group` from YAML and actions.
+  Restore your previous automation first.
+- Before returning to `1.35.1-mc.4`, also remove `normalize_tanh` from YAML and actions,
   and remove `adapt_on_change` from actions. Restore the old automation before replacing the component.
 - Before returning to `1.35.1-mc.2`, also remove both comparison settings from YAML and
   `change_switch_settings` actions. The mc.3 development snapshot accepts
@@ -135,7 +182,7 @@ Use this method only if mc.5 has been published in HACS. For a local build, use 
   pre-fork configuration. [Older manual installation and rollback instructions](https://github.com/klomp1/adaptive-lighting/blob/1.35.1-mc.2/MULTICAST.md)
   remain available for previous releases.
 
-## Upgrade from 1.35.1-mc.4 to 1.35.1-mc.5
+## Upgrade from 1.35.1-mc.5 to 1.35.1-mc.6
 
 Use these steps for a manually installed multicast fork on Home Assistant OS.
 Keep your existing Adaptive Lighting profiles, YAML, automation settings
@@ -148,12 +195,12 @@ the fork on its next update.
    Keep any original upstream Adaptive Lighting backup as well.
 2. In Terminal & SSH, verify that the installed manifest at
    `/config/custom_components/adaptive_lighting/manifest.json` contains
-   `"version": "1.35.1-mc.4"`. Stop if it shows a different version.
+   `"version": "1.35.1-mc.5"`. Stop if it shows a different version.
    The installed manifest is the version check for this manual upgrade.
-3. Extract the mc.5 package outside `custom_components`. Copy the extracted
+3. Extract the mc.6 package outside `custom_components`. Copy the extracted
    `custom_components/adaptive_lighting` directory to
-   `/config/.adaptive_lighting_1.35.1-mc.5_stage`. Verify the staged
-   `manifest.json` contains `"version": "1.35.1-mc.5"` and the staged
+   `/config/.adaptive_lighting_1.35.1-mc.6_stage`. Verify the staged
+   `manifest.json` contains `"version": "1.35.1-mc.6"` and the staged
    directory contains `zwave_multicast.py`.
 4. Run the following as one operation. It moves the existing integration
    to a separate backup and restores it if the file swap or configuration
@@ -171,13 +218,13 @@ the fork on its next update.
        trap 'rmdir "$lock"' 0
        trap 'exit 1' HUP INT TERM
        target=custom_components/adaptive_lighting
-       stage=.adaptive_lighting_1.35.1-mc.5_stage
-       backup=.adaptive_lighting_backup_1.35.1-mc.4
+       stage=.adaptive_lighting_1.35.1-mc.6_stage
+       backup=.adaptive_lighting_backup_1.35.1-mc.5
        test -d "$target" && test ! -L "$target" || exit 1
        test -d "$stage" && test ! -L "$stage" || exit 1
        test ! -e "$backup" && test ! -L "$backup" || exit 1
-       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]4"' "$target/manifest.json"
-       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]5"' "$stage/manifest.json"
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]5"' "$target/manifest.json"
+       grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]6"' "$stage/manifest.json"
        grep -Eq '"domain"[[:space:]]*:[[:space:]]*"adaptive_lighting"' "$stage/manifest.json"
        test -f "$stage/zwave_multicast.py"
        mv "$target" "$backup"
@@ -198,12 +245,12 @@ the fork on its next update.
    expected. Use the [multicast test instructions](#test-multicast).
    Keep the backup directory for rollback.
 
-## Roll back to 1.35.1-mc.4
+## Roll back to 1.35.1-mc.5
 
-Restore your mc.4 automation and remove the two mc.5 keys as described above.
+Restore your mc.5 automation and remove the mc.6 group setting as described above.
 Use the backup created by the upgrade. If it is missing, use your Home
 Assistant backup or obtain the original files from the
-[1.35.1-mc.4 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.35.1-mc.4).
+[1.35.1-mc.5 prerelease](https://github.com/klomp1/adaptive-lighting/releases/tag/1.35.1-mc.5).
 In Terminal & SSH, run:
 
 ```sh
@@ -215,13 +262,13 @@ In Terminal & SSH, run:
     trap 'rmdir "$lock"' 0
     trap 'exit 1' HUP INT TERM
     target=custom_components/adaptive_lighting
-    backup=.adaptive_lighting_backup_1.35.1-mc.4
-    removed=.adaptive_lighting_removed_1.35.1-mc.5
+    backup=.adaptive_lighting_backup_1.35.1-mc.5
+    removed=.adaptive_lighting_removed_1.35.1-mc.6
     test -d "$target" && test ! -L "$target" || exit 1
     test -d "$backup" && test ! -L "$backup" || exit 1
     test ! -e "$removed" && test ! -L "$removed" || exit 1
-    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]5"' "$target/manifest.json"
-    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]4"' "$backup/manifest.json"
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]6"' "$target/manifest.json"
+    grep -Eq '"version"[[:space:]]*:[[:space:]]*"1[.]35[.]1-mc[.]5"' "$backup/manifest.json"
     mv "$target" "$removed"
     if ! mv "$backup" "$target"; then
         mv "$removed" "$target"
@@ -236,8 +283,8 @@ In Terminal & SSH, run:
 ```
 
 After a successful check, run `ha core restart` and verify that
-`1.35.1-mc.4` loads. The removed newer files remain under
-`/config/.adaptive_lighting_removed_1.35.1-mc.5`. If either procedure is
+`1.35.1-mc.5` loads. The removed newer files remain under
+`/config/.adaptive_lighting_removed_1.35.1-mc.6`. If either procedure is
 interrupted during the file moves, inspect the three named paths before
 restarting. Recover the saved integration directory before running
 `ha core check`.

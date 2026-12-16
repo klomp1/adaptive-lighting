@@ -91,6 +91,13 @@ MIN_INTERVAL = 1
 INTERVAL_MIN_ERROR = f"interval must be at least {MIN_INTERVAL} second"
 DOCS[CONF_INTERVAL] = "Frequency to adapt the lights, in seconds. 🔄"
 
+CONF_SYNC_GROUP, DEFAULT_SYNC_GROUP = "sync_group", ""
+DOCS[CONF_SYNC_GROUP] = (
+    "Profiles with the same group name and effective interval (including "
+    "`send_split_delay`) share a timer and calculation time. Each profile keeps "
+    "its own settings. Leave blank for independent updates."
+)
+
 CONF_MAX_BRIGHTNESS, DEFAULT_MAX_BRIGHTNESS = "max_brightness", 100
 DOCS[CONF_MAX_BRIGHTNESS] = "Maximum brightness percentage. 💡"
 
@@ -467,6 +474,17 @@ def int_between(min_int: int, max_int: int) -> vol.All:
     return vol.All(vol.Coerce(int), vol.Range(min=min_int, max=max_int))
 
 
+class _SyncGroupSelector(selector.TextSelector):
+    """Normalize optional group names in YAML, actions and the options form."""
+
+    def __call__(self, data: Any) -> str:
+        if not isinstance(data, str):
+            msg = "Expected a synchronization group name"
+            raise vol.Invalid(msg)
+        name = data.strip()
+        return DEFAULT_SYNC_GROUP if name == NONE_STR else name
+
+
 class _BrightnessSlider(selector.NumberSelector):
     """Use the same whole-step validation in YAML, actions and the options form."""
 
@@ -499,6 +517,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         DEFAULT_INTERVAL,
         vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL)),
     ),
+    (CONF_SYNC_GROUP, DEFAULT_SYNC_GROUP, _SyncGroupSelector()),
     (CONF_TRANSITION, DEFAULT_TRANSITION, VALID_TRANSITION),
     (CONF_INITIAL_TRANSITION, DEFAULT_INITIAL_TRANSITION, VALID_TRANSITION),
     (CONF_MIN_BRIGHTNESS, DEFAULT_MIN_BRIGHTNESS, int_between(1, 100)),
