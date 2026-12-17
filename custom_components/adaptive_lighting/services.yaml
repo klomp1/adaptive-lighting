@@ -97,6 +97,22 @@ change_switch_settings:
       required: false
       selector:
         boolean: null
+    tanh_alignment_window:
+      description: Allow normalized `tanh` brightness ramps to end this many seconds early or late to match the end of the nearest periodic transition. Requires `normalize_tanh`. Zero disables alignment. If no transition fits, keep the planned end time.
+      example: 30
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 1
+          mode: slider
+          unit_of_measurement: s
+    tanh_alignment_before_only:
+      description: Only align normalized tanh ramps to transitions that finish at or before the planned end, for example before Sleep Mode.
+      required: false
+      selector:
+        boolean: null
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false

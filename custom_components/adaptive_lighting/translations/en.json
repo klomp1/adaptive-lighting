@@ -67,6 +67,8 @@
               "sunset_offset": "sunset_offset",
               "brightness_mode": "brightness_mode",
               "normalize_tanh": "normalize_tanh: Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.",
+              "tanh_alignment_window": "tanh_alignment_window",
+              "tanh_alignment_before_only": "tanh_alignment_before_only: Only align normalized tanh ramps to transitions that finish at or before the planned end, for example before Sleep Mode.",
               "brightness_mode_time_dark": "brightness_mode_time_dark",
               "brightness_mode_time_light": "brightness_mode_time_light",
               "color_temp_mode": "color_temp_mode",
@@ -109,6 +111,7 @@
               "max_sunset_time": "Set the latest virtual sunset time (HH:MM:SS), allowing for earlier sunsets. 🌇",
               "sunset_offset": "Adjust sunset time with a positive or negative offset in seconds. ⏰",
               "brightness_mode": "Brightness mode to use. Possible values are `default`, `linear`, and `tanh` (uses `brightness_mode_time_dark` and `brightness_mode_time_light`). 📈",
+              "tanh_alignment_window": "Allow normalized `tanh` brightness ramps to end this many seconds early or late to match the end of the nearest periodic transition. Requires `normalize_tanh`. Zero disables alignment. If no transition fits, keep the planned end time.",
               "brightness_mode_time_dark": "(Ignored if `brightness_mode='default'`) The duration in seconds to ramp up/down the brightness before/after sunrise/sunset. 📈📉",
               "brightness_mode_time_light": "(Ignored if `brightness_mode='default'`) The duration in seconds to ramp up/down the brightness after/before sunrise/sunset. 📈📉.",
               "color_temp_mode": "Color temperature mode to use. `default` follows the sun's position (coldest only at solar noon); `linear` and `tanh` ramp between `min_color_temp` and `max_color_temp` around sunrise/sunset, approaching `max_color_temp` between the ramps (uses `color_temp_mode_time_dark` and `color_temp_mode_time_light`). 🌡️",
@@ -202,6 +205,14 @@
         "normalize_tanh": {
           "description": "Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.",
           "name": "normalize_tanh"
+        },
+        "tanh_alignment_window": {
+          "description": "Allow normalized `tanh` brightness ramps to end this many seconds early or late to match the end of the nearest periodic transition. Requires `normalize_tanh`. Zero disables alignment. If no transition fits, keep the planned end time.",
+          "name": "tanh_alignment_window"
+        },
+        "tanh_alignment_before_only": {
+          "description": "Only align normalized tanh ramps to transitions that finish at or before the planned end, for example before Sleep Mode.",
+          "name": "tanh_alignment_before_only"
         },
         "zwave_multicast": {
           "description": "Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.",

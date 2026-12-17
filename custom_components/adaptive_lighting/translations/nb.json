@@ -50,6 +50,8 @@
               "sunset_offset": "'sunset_offset': hvor lenge før (-) eller etter (+) tidspunktet solen går ned (lokalt) skal defineres som solnedgang (i sekunder)",
               "brightness_mode": "Lysstyrkemodus",
               "normalize_tanh": "Normaliser tanh-kurven for lysstyrke",
+              "tanh_alignment_window": "Tillatt forskyvning av tanh-kurvens sluttid (±)",
+              "tanh_alignment_before_only": "Avslutt senest ved planlagt sluttid",
               "brightness_mode_time_dark": "Før soloppgang og etter solnedgang",
               "brightness_mode_time_light": "Etter soloppgang og før solnedgang",
               "take_over_control": "'take_over_control': dersom en annen tjeneste enn adaptiv belysning skrur lysene av eller på, vil automatisk adaptering av lyset stoppes inntil lyset (eller den tilhørende bryteren for adaptiv belysning) blir slått av - og på igjen",
@@ -81,6 +83,8 @@
               "sunset_offset": "Juster soloppgang tidspunkt med en positiv eller negativ forskyvning i sekunder. ⏰",
               "brightness_mode": "Velg `default`, `linear` eller `tanh`. De to siste bruker `brightness_mode_time_dark` og `brightness_mode_time_light`.",
               "normalize_tanh": "Skaler tanh-kurven slik at den treffer grensene for lysstyrke ved starten og slutten av hver overgang. Gjelder bare lysstyrke i `tanh`-modus.",
+              "tanh_alignment_window": "La en normalisert tanh-kurve for lysstyrke slutte opptil så mange sekunder tidligere eller senere, slik at siste dimming rekker å bli ferdig. Velg 0 for å slå av tilpasningen. Hvis ingen overgang passer, beholdes planlagt sluttid.",
+              "tanh_alignment_before_only": "Velg bare overganger som er ferdige ved eller før planlagt sluttid, for eksempel før søvnmodus. Gjelder når tidsvinduet er større enn 0.",
               "brightness_mode_time_dark": "Antall sekunder med regulering før soloppgang og etter solnedgang i modus `linear` eller `tanh`.",
               "brightness_mode_time_light": "Antall sekunder med regulering etter soloppgang og før solnedgang i modus `linear` eller `tanh`.",
               "manual_brightness_threshold": "Når `detect_non_ha_changes` og `take_over_control` er aktivert, må endringen overstige dette antallet trinn på Home Assistants skala fra 0 til 255. Null fanger opp alle avvik. En terskel under `brightness_tolerance` kan sette tilpasningen på pause selv innenfor toleransen.",
@@ -126,6 +130,14 @@
         "normalize_tanh": {
           "description": "Skaler tanh-kurven slik at den treffer grensene for lysstyrke ved starten og slutten av hver overgang. Gjelder bare lysstyrke i `tanh`-modus.",
           "name": "Normaliser tanh-kurven for lysstyrke"
+        },
+        "tanh_alignment_window": {
+          "description": "La en normalisert tanh-kurve for lysstyrke slutte opptil så mange sekunder tidligere eller senere, slik at siste dimming rekker å bli ferdig. Velg 0 for å slå av tilpasningen. Hvis ingen overgang passer, beholdes planlagt sluttid.",
+          "name": "Tillatt forskyvning av tanh-kurvens sluttid (±)"
+        },
+        "tanh_alignment_before_only": {
+          "description": "Velg bare overganger som er ferdige ved eller før planlagt sluttid, for eksempel før søvnmodus. Gjelder når tidsvinduet er større enn 0.",
+          "name": "Avslutt senest ved planlagt sluttid"
         },
         "zwave_multicast": {
           "description": "Grupper kompatible Z-Wave-dimmere uten sikkerhetsinnkapsling ved ordinær regulering.",

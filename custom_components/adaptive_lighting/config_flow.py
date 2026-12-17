@@ -14,11 +14,15 @@ from homeassistant.helpers.selector import (
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_BRIGHTNESS_MODE,
     CONF_BRIGHTNESS_TOLERANCE,
     CONF_INTERVAL,
     CONF_LIGHTS,
     CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+    CONF_NORMALIZE_TANH,
     CONF_SYNC_GROUP,
+    CONF_TANH_ALIGNMENT_BEFORE_ONLY,
+    CONF_TANH_ALIGNMENT_WINDOW,
     DEFAULT_SYNC_GROUP,
     DOMAIN,
     EXTRA_VALIDATION,
@@ -59,17 +63,26 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if entry:
                     self.source_options = dict(entry.options)
                     # Older UI entries and YAML imports can store settings in data.
-                    for key in (
+                    copy_settings = {
+                        CONF_BRIGHTNESS_MODE,
                         CONF_BRIGHTNESS_TOLERANCE,
                         CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+                        CONF_NORMALIZE_TANH,
                         CONF_SYNC_GROUP,
-                    ):
-                        if key in entry.data and (
-                            entry.source == config_entries.SOURCE_IMPORT
-                            or key not in self.source_options
-                        ):
-                            self.source_options[key] = entry.data[key]
-                    # YAML imports materialize the empty default in entry.data.
+                        CONF_TANH_ALIGNMENT_BEFORE_ONLY,
+                        CONF_TANH_ALIGNMENT_WINDOW,
+                    }
+                    for key, default, _ in VALIDATION_TUPLES:
+                        if key not in copy_settings or key not in entry.data:
+                            continue
+                        if entry.source == config_entries.SOURCE_IMPORT:
+                            # YAML materializes defaults and overrides stale options.
+                            if entry.data[key] == default:
+                                self.source_options.pop(key, None)
+                            else:
+                                self.source_options[key] = entry.data[key]
+                        else:
+                            self.source_options.setdefault(key, entry.data[key])
                     if self.source_options.get(CONF_SYNC_GROUP) == DEFAULT_SYNC_GROUP:
                         self.source_options.pop(CONF_SYNC_GROUP)
                     if (interval := self.source_options.get(CONF_INTERVAL)) is not None:

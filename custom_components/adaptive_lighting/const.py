@@ -232,6 +232,20 @@ DOCS[CONF_NORMALIZE_TANH] = (
     "Scale the `tanh` brightness curve to reach the configured limits "
     "at the start and end of each ramp. Only affects brightness in `tanh` mode."
 )
+CONF_TANH_ALIGNMENT_WINDOW, DEFAULT_TANH_ALIGNMENT_WINDOW = "tanh_alignment_window", 0
+DOCS[CONF_TANH_ALIGNMENT_WINDOW] = (
+    "Allow normalized `tanh` brightness ramps to end this many seconds early or late "
+    "to match the end of the nearest periodic transition. Requires `normalize_tanh`. "
+    "Zero disables alignment. If no transition fits, keep the planned end time."
+)
+CONF_TANH_ALIGNMENT_BEFORE_ONLY, DEFAULT_TANH_ALIGNMENT_BEFORE_ONLY = (
+    "tanh_alignment_before_only",
+    False,
+)
+DOCS[CONF_TANH_ALIGNMENT_BEFORE_ONLY] = (
+    "Only align normalized tanh ramps to transitions that finish at or before "
+    "the planned end, for example before Sleep Mode."
+)
 CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK = (
     "brightness_mode_time_dark",
     900,
@@ -485,29 +499,31 @@ class _SyncGroupSelector(selector.TextSelector):
         return DEFAULT_SYNC_GROUP if name == NONE_STR else name
 
 
-class _BrightnessSlider(selector.NumberSelector):
+class _WholeNumberSlider(selector.NumberSelector):
     """Use the same whole-step validation in YAML, actions and the options form."""
 
-    def __init__(self, maximum: int) -> None:
-        super().__init__(
-            selector.NumberSelectorConfig(
-                min=0,
-                max=maximum,
-                step=1,
-                mode=selector.NumberSelectorMode.SLIDER,
-            ),
+    def __init__(self, maximum: int, unit: str | None = None) -> None:
+        config = selector.NumberSelectorConfig(
+            min=0,
+            max=maximum,
+            step=1,
+            mode=selector.NumberSelectorMode.SLIDER,
         )
+        if unit:
+            config["unit_of_measurement"] = unit
+        super().__init__(config)
 
     def __call__(self, data: Any) -> int:
         """Reject booleans and fractions before NumberSelector coerces to float."""
+        if isinstance(data, str) and data.isascii() and data.isdecimal():
+            data = float(data)
         if not (
-            (type(data) is int and self.config["min"] <= data <= self.config["max"])
-            or (isinstance(data, float) and data.is_integer())
-            or (isinstance(data, str) and data.isascii() and data.isdecimal())
+            (type(data) is int or (isinstance(data, float) and data.is_integer()))
+            and self.config["min"] <= data <= self.config["max"]
         ):
-            msg = "Expected a whole number of brightness steps"
+            msg = "Expected a whole number within the allowed range"
             raise vol.Invalid(msg)
-        return int(super().__call__(data))
+        return int(data)
 
 
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
@@ -577,6 +593,12 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         ),
     ),
     (CONF_NORMALIZE_TANH, DEFAULT_NORMALIZE_TANH, bool),
+    (
+        CONF_TANH_ALIGNMENT_WINDOW,
+        DEFAULT_TANH_ALIGNMENT_WINDOW,
+        _WholeNumberSlider(300, unit="s"),
+    ),
+    (CONF_TANH_ALIGNMENT_BEFORE_ONLY, DEFAULT_TANH_ALIGNMENT_BEFORE_ONLY, bool),
     (CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK, int),
     (CONF_BRIGHTNESS_MODE_TIME_LIGHT, DEFAULT_BRIGHTNESS_MODE_TIME_LIGHT, int),
     (
@@ -611,7 +633,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     (
         CONF_MANUAL_BRIGHTNESS_THRESHOLD,
         DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD,
-        _BrightnessSlider(50),
+        _WholeNumberSlider(50),
     ),
     (CONF_DETECT_COLOR_MODE_CHANGES, DEFAULT_DETECT_COLOR_MODE_CHANGES, bool),
     (
@@ -639,7 +661,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         DEFAULT_SKIP_REDUNDANT_COMMANDS,
         bool,
     ),
-    (CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE, _BrightnessSlider(10)),
+    (CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE, _WholeNumberSlider(10)),
     (CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST, bool),
     (CONF_INTERCEPT, DEFAULT_INTERCEPT, bool),
     (CONF_MULTI_LIGHT_INTERCEPT, DEFAULT_MULTI_LIGHT_INTERCEPT, bool),

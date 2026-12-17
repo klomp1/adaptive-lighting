@@ -336,6 +336,21 @@ class SunEvents:
         raise ValueError(msg)
 
 
+@dataclass(frozen=True, slots=True)
+class TanhRamp:
+    """Timing of one normalized brightness ramp, in UTC."""
+
+    event_ts: float
+    start: datetime.datetime
+    nominal_end: datetime.datetime
+    end: datetime.datetime
+
+    @property
+    def shift(self) -> float:
+        """Signed seconds relative to the configured end."""
+        return (self.end - self.nominal_end).total_seconds()
+
+
 @dataclass(frozen=True)
 class SunLightSettings:
     """Track the state of the sun and associated light settings."""
@@ -372,6 +387,48 @@ class SunLightSettings:
     intensity_floor: Literal["sleep", "minimum"] = "sleep"
     use_xy_for_color_temp: bool = False
     normalize_tanh: bool = False
+    tanh_ramp: TanhRamp | None = None
+
+    def aligned_ramp(
+        self,
+        completion: datetime.datetime,
+        period: timedelta,
+        window: int,
+        *,
+        before_only: bool,
+    ) -> TanhRamp | None:
+        """Match a ramp's end to a periodic fade, leaving its start fixed.
+
+        The first candidate is the current or next scheduled fade completion.
+        Use timedeltas throughout so half-second periods and ties stay exact.
+        """
+        dark = self.brightness_mode_time_dark
+        light = self.brightness_mode_time_light
+        if (
+            window <= 0
+            or self.brightness_mode != "tanh"
+            or not self.normalize_tanh
+            or period <= timedelta(0)
+            or dark + light <= timedelta(0)
+        ):
+            return None
+        completion = completion.astimezone(UTC)
+        event, ts = self.sun.closest_event(completion)
+        instant = datetime.datetime.fromtimestamp(ts, UTC)
+        nominal = instant + (light if event == SunEvent.SUNRISE else dark)
+        start = nominal - (dark + light)
+        steps = max(0, (nominal - completion) // period)
+        earlier = completion + steps * period
+        candidates = (
+            end
+            for end in (earlier, earlier + period)
+            if end > start
+            and (not before_only or end <= nominal)
+            and abs(end - nominal) <= timedelta(seconds=window)
+        )
+        # Earlier wins a tie. With no eligible fade, retain the configured end.
+        end = min(candidates, key=lambda t: abs(t - nominal), default=nominal)
+        return TanhRamp(ts, start, nominal, end)
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -409,6 +466,7 @@ class SunLightSettings:
         y_max: float,
         *,
         normalize_tanh: bool = False,
+        end_shift: float = 0,
     ) -> float:
         """Evaluate a sunrise or mirrored sunset ramp at `x` seconds from the event."""
         if event == SunEvent.SUNRISE:
@@ -424,6 +482,7 @@ class SunLightSettings:
         if mode == "linear":
             value = lerp(x, x1=x1, x2=x2, y1=at_x1, y2=at_x2)
         elif normalize_tanh:
+            x2 += end_shift
             # Stretch the usual 5-95% progress over the whole brightness range.
             # Hold exact endpoints outside the window, including transition lookahead.
             if x <= x1:
@@ -496,6 +555,19 @@ class SunLightSettings:
             return self._brightness_pct_default(dt)
         if self.brightness_mode in ("linear", "tanh"):
             event, ts_event = self.sun.closest_event(dt)
+            ramp = self.tanh_ramp
+            if ramp is not None and ramp.event_ts == ts_event:
+                # Compare datetimes directly at the endpoint, avoiding float
+                # cancellation when the timer has subsecond precision.
+                if dt >= ramp.end:
+                    return (
+                        self.max_brightness
+                        if event == SunEvent.SUNRISE
+                        else self.min_brightness
+                    )
+                shift = ramp.shift
+            else:
+                shift = 0.0
             return self._sun_event_ramp(
                 event,
                 dt.timestamp() - ts_event,
@@ -505,6 +577,7 @@ class SunLightSettings:
                 self.min_brightness,
                 self.max_brightness,
                 normalize_tanh=self.normalize_tanh,
+                end_shift=shift,
             )
         return None
 

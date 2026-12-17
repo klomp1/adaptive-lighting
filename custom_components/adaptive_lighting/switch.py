@@ -174,6 +174,8 @@ from .const import (
     CONF_SYNC_GROUP,
     CONF_TAKE_OVER_CONTROL,
     CONF_TAKE_OVER_CONTROL_MODE,
+    CONF_TANH_ALIGNMENT_BEFORE_ONLY,
+    CONF_TANH_ALIGNMENT_WINDOW,
     CONF_TRANSITION,
     CONF_TURN_ON_LIGHTS,
     CONF_USE_DEFAULTS,
@@ -1074,6 +1076,9 @@ class _SyncTimer:
         self.manager = manager
         self.key = key
         self.members: dict[str, AdaptiveSwitch] = {}
+        # Until the first real tick, use the expected first firing time.
+        self.first_tick = dt_util.utcnow() + key[1]
+        self.last_tick: datetime.datetime | None = None
         self._cancel = async_track_time_interval(
             manager.hass,
             action=self.async_tick,
@@ -1085,6 +1090,10 @@ class _SyncTimer:
         entry_id = switch._config_entry.entry_id
         self.members[entry_id] = switch
         switch._sync_timer = self
+        switch._schedule_ramp(
+            self.last_tick or self.first_tick,
+            periodic=self.last_tick is not None,
+        )
         self.refresh()
 
         @callback
@@ -1110,25 +1119,14 @@ class _SyncTimer:
     ) -> list[tuple[AdaptiveSwitch, _SyncTarget]]:
         """Publish references in one event-loop turn, before any device I/O."""
         instant = dt_util.as_utc(now) if now is not None else dt_util.utcnow()
+        if periodic:
+            self.last_tick = instant
         ready = []
         for switch in tuple(self.members.values()):
             if switch._removed or not switch.is_on:
                 continue
-            at = instant
-            if periodic:
-                at += timedelta(seconds=switch._transition)
             try:
-                values = switch._sun_light_settings.brightness_and_color(
-                    at,
-                    switch.sleep_mode_switch.is_on,
-                )
-                target = _SyncTarget(
-                    at,
-                    values,
-                    switch.create_context("interval") if periodic else None,
-                )
-                switch._sync_target = target
-                switch.async_write_ha_state()
+                target = switch._publish_target(instant, periodic=periodic)
             except Exception:
                 # A faulty profile must not stop the other members.
                 _LOGGER.exception("Unable to refresh %s", switch.entity_id)
@@ -1196,6 +1194,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         # Keep the live value when change_switch_settings rebuilds SunLightSettings.
         self._intensity: float = DEFAULT_INTENSITY
+        self._interval_anchor: datetime.datetime | None = None
+        self._last_completion: datetime.datetime | None = None
 
         # backup data for use in change_switch_settings "configuration" CONF_USE_DEFAULTS
         self._config_backup = deepcopy(data)
@@ -1258,6 +1258,13 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self.initial_transition = data[CONF_INITIAL_TRANSITION]
         self._sleep_transition = data[CONF_SLEEP_TRANSITION]
         self._only_once = data[CONF_ONLY_ONCE]
+        self._tanh_alignment_window = (
+            data[CONF_TANH_ALIGNMENT_WINDOW]
+            if data[CONF_NORMALIZE_TANH]
+            and data[CONF_BRIGHTNESS_MODE] == "tanh"
+            and not self._only_once
+            else 0
+        )
         self._prefer_rgb_color = data[CONF_PREFER_RGB_COLOR]
         self._use_xy_for_color_temp = data[CONF_USE_XY_FOR_COLOR_TEMP]
         self._separate_turn_on_commands = data[CONF_SEPARATE_TURN_ON_COMMANDS]
@@ -1339,6 +1346,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             intensity=self._intensity,
             intensity_floor=data[CONF_INTENSITY_FLOOR],
         )
+        if self._interval_anchor is not None:
+            self._schedule_ramp(self._interval_anchor)
         _LOGGER.debug(
             "%s: Set switch settings for lights '%s'. now using data: '%s'",
             self._name,
@@ -1487,6 +1496,67 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         fraction = int.from_bytes(digest[:8], byteorder="big") / 2**64
         return adaptation_interval * fraction
 
+    @property
+    def _effective_interval(self) -> timedelta:
+        """Use the same processing allowance for scheduling and projection."""
+        return self._interval + timedelta(milliseconds=self._send_split_delay + 500)
+
+    def _schedule_ramp(
+        self,
+        tick: datetime.datetime,
+        *,
+        periodic: bool = False,
+    ) -> None:
+        """Project from the real timer phase, never from a transient command."""
+        self._interval_anchor = tick
+        if not self._tanh_alignment_window:
+            return
+        settings = self._sun_light_settings
+        completion = tick + timedelta(seconds=self._transition)
+        ramp = settings.aligned_ramp(
+            completion,
+            self._effective_interval,
+            self._tanh_alignment_window,
+            before_only=self._current_settings[CONF_TANH_ALIGNMENT_BEFORE_ONLY],
+        )
+        previous = settings.tanh_ramp
+        if (
+            previous is not None
+            and ramp is not None
+            and previous.event_ts == ramp.event_ts
+            and self._last_completion is not None
+            and previous.end <= self._last_completion <= completion
+        ):
+            # A late tick must not reopen a ramp that already reached its end.
+            ramp = previous
+        if ramp != previous:
+            self._sun_light_settings = replace(settings, tanh_ramp=ramp)
+        if periodic:
+            self._last_completion = completion
+
+    def _publish_target(
+        self,
+        instant: datetime.datetime,
+        *,
+        periodic: bool,
+    ) -> _SyncTarget:
+        """Sample once for the reference and all lights on this tick."""
+        at = instant
+        if periodic:
+            self._schedule_ramp(instant, periodic=True)
+            at += timedelta(seconds=self._transition)
+        target = _SyncTarget(
+            at,
+            self._sun_light_settings.brightness_and_color(
+                at,
+                self.sleep_mode_switch.is_on,
+            ),
+            self.create_context("interval") if periodic else None,
+        )
+        self._sync_target = target
+        self.async_write_ha_state()
+        return target
+
     def _update_time_interval_listener(self) -> None:
         """Create or recreate the adaptation interval listener.
 
@@ -1494,18 +1564,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         """
         self._remove_interval_listener()
 
-        # An adaptation takes a little longer than its nominal duration due processing overhead,
-        # so we factor this in to avoid overlapping adaptations. Since this is a constant value,
-        # it might not cover all cases, but if large enough, it covers most.
-        # Ideally, the interval and adaptation are a coupled process where a finished adaptation
-        # triggers the next, but that requires a larger architectural change.
-        processing_overhead_time = 0.5
-
-        adaptation_interval = (
-            self._interval
-            + timedelta(milliseconds=self._send_split_delay)
-            + timedelta(seconds=processing_overhead_time)
-        )
+        adaptation_interval = self._effective_interval
 
         if self._sync_group:
             key = (self._sync_group, adaptation_interval)
@@ -1517,6 +1576,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         @callback
         def _start_periodic_listener(_now: datetime.datetime | None = None) -> None:
+            self._schedule_ramp(dt_util.utcnow() + adaptation_interval)
             self.remove_interval = async_track_time_interval(
                 self.hass,
                 action=self._async_update_at_interval_action,
@@ -1527,6 +1587,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         # interval, then subsequent ticks keep the configured interval.
         offset = self._stagger_offset(adaptation_interval)
         if offset > timedelta(0):
+            self._schedule_ramp(dt_util.utcnow() + offset + adaptation_interval)
             self.remove_interval = async_call_later(
                 self.hass,
                 offset.total_seconds(),
@@ -1554,6 +1615,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
     def _remove_interval_listener(self) -> None:
         self.remove_interval()
+        self._interval_anchor = None
+        self._last_completion = None
         self.remove_interval = lambda: None
 
     def _remove_listeners(self) -> None:
@@ -1602,6 +1665,16 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         extra_state_attributes.update(
             self._sync_target.values if self._sync_target else self._settings,
         )
+        if (
+            self._tanh_alignment_window
+            and not self.sleep_mode_switch.is_on
+            and (ramp := self._sun_light_settings.tanh_ramp) is not None
+        ):
+            extra_state_attributes["tanh_end_time"] = ramp.end.isoformat()
+            extra_state_attributes["tanh_end_shift"] = ramp.shift
+            extra_state_attributes["tanh_duration"] = (
+                ramp.end - ramp.start
+            ).total_seconds()
         timers = self.manager.auto_reset_manual_control_timers
         extra_state_attributes["autoreset_time_remaining"] = {
             light: time
@@ -1664,9 +1737,22 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if self._sync_timer is not None:
             await self._sync_timer.async_tick(now)
             return
+        instant = dt_util.as_utc(now) if now is not None else dt_util.utcnow()
+        self._interval_anchor = instant
         # A concurrent interval must not replace a sleep/wake command before
         # it reaches the device and installs its per-light transition timer.
         if self._sleep_dispatches:
+            return
+        if (
+            self._tanh_alignment_window
+            and self._sun_light_settings.tanh_ramp is not None
+        ):
+            target = self._publish_target(instant, periodic=True)
+            try:
+                await self._async_dispatch_sync_target(target)
+            finally:
+                if self._sync_target is target:
+                    self._sync_target = None
             return
         await self._update_attrs_and_maybe_adapt_lights(
             context=self.create_context("interval"),
