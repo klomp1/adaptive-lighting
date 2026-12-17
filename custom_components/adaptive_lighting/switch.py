@@ -1143,7 +1143,10 @@ class _SyncTimer:
         ready = self.refresh(now, periodic=True)
         if ready:
             await asyncio.gather(
-                *(switch._async_dispatch_sync_target(target) for switch, target in ready),
+                *(
+                    switch._async_dispatch_sync_target(target)
+                    for switch, target in ready
+                ),
             )
 
 
