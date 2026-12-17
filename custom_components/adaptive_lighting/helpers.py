@@ -94,5 +94,6 @@ def get_friendly_name(hass: HomeAssistant, entity_id: str) -> str:
     state = hass.states.get(entity_id)
     if state and hasattr(state, "attributes"):
         attributes: dict[str, Any] = dict(getattr(state, "attributes", {}))
-        return attributes.get("friendly_name", entity_id)
+        name: str = attributes.get("friendly_name", entity_id)
+        return name
     return entity_id

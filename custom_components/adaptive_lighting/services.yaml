@@ -63,7 +63,7 @@ set_manual_control:
       selector:
         boolean: null
 change_switch_settings:
-  description: Change any settings you'd like in the switch. All options here are the same as in the config flow.
+  description: Update the running profile until the next reload or restart.
   target:
     entity:
       integration: adaptive_lighting
@@ -80,6 +80,23 @@ change_switch_settings:
           - current
           - configuration
           - factory
+    adapt_on_change:
+      description: Set to `false` to update the profile without immediately adjusting lights. Applies to this call only and defaults to `true`.
+      required: false
+      default: true
+      selector:
+        boolean: null
+    sync_group:
+      description: Profiles with the same group name and effective interval (including `send_split_delay`) share a timer and calculation time. Each profile keeps its own settings. Leave blank for independent updates.
+      example: shared
+      required: false
+      selector:
+        text: null
+    normalize_tanh:
+      description: Scale the `tanh` brightness curve to reach the configured limits at the start and end of each ramp. Only affects brightness in `tanh` mode.
+      required: false
+      selector:
+        boolean: null
     zwave_multicast:
       description: 'Experimental: group compatible non-secure Z-Wave dimmers during periodic brightness adaptation. Unsupported devices use standard adaptation.'
       required: false
@@ -290,6 +307,16 @@ change_switch_settings:
       example: false
       selector:
         boolean: null
+    manual_brightness_threshold:
+      description: With `detect_non_ha_changes` and `take_over_control`, an external brightness change must exceed this many steps on Home Assistant's 0-255 scale to count as manual control. Zero detects any nonzero change. A threshold below `brightness_tolerance` can pause adaptation even within that tolerance.
+      required: false
+      example: 25
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: 1
+          mode: slider
     manual_control_on_external_turn_on:
       description: Treat turn-ons without a matching Home Assistant `light.turn_on` context as manual control. Normal manual-control resets apply. Still allows `detect_non_ha_changes` for already-on lights. Needs `take_over_control` enabled. 🕵️
       required: false
@@ -314,3 +341,19 @@ change_switch_settings:
       example: 0
       selector:
         text: null
+    skip_redundant_commands:
+      description: Skip sending adaptation commands whose target state already equals the light's known state. Minimizes network traffic and improves the adaptation responsivity in some situations. 📉Disable if physical light states get out of sync with HA's recorded state.
+      required: false
+      example: true
+      selector:
+        boolean: null
+    brightness_tolerance:
+      description: With `skip_redundant_commands`, omit brightness when the reported value differs from the target by at most this many steps on Home Assistant's 0-255 scale. Zero requires an exact match.
+      required: false
+      example: 4
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 1
+          mode: slider

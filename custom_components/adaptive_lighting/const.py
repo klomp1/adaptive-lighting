@@ -32,7 +32,8 @@ DOCS = {CONF_ENTITY_ID: "Entity ID of the switch. 📝"}
 CONF_NAME, DEFAULT_NAME = "name", "default"
 DOCS[CONF_NAME] = "Display name for this switch. 📝"
 
-CONF_LIGHTS, DEFAULT_LIGHTS = "lights", []
+CONF_LIGHTS = "lights"
+DEFAULT_LIGHTS: list[str] = []
 DOCS[CONF_LIGHTS] = "List of light entity_ids to be controlled (may be empty). 🌟"
 
 CONF_DETECT_NON_HA_CHANGES, DEFAULT_DETECT_NON_HA_CHANGES = (
@@ -89,6 +90,13 @@ CONF_INTERVAL, DEFAULT_INTERVAL = "interval", 90
 MIN_INTERVAL = 1
 INTERVAL_MIN_ERROR = f"interval must be at least {MIN_INTERVAL} second"
 DOCS[CONF_INTERVAL] = "Frequency to adapt the lights, in seconds. 🔄"
+
+CONF_SYNC_GROUP, DEFAULT_SYNC_GROUP = "sync_group", ""
+DOCS[CONF_SYNC_GROUP] = (
+    "Profiles with the same group name and effective interval (including "
+    "`send_split_delay`) share a timer and calculation time. Each profile keeps "
+    "its own settings. Leave blank for independent updates."
+)
 
 CONF_MAX_BRIGHTNESS, DEFAULT_MAX_BRIGHTNESS = "max_brightness", 100
 DOCS[CONF_MAX_BRIGHTNESS] = "Maximum brightness percentage. 💡"
@@ -219,6 +227,11 @@ DOCS[CONF_BRIGHTNESS_MODE] = (
     "Brightness mode to use. Possible values are `default`, `linear`, and `tanh` "
     "(uses `brightness_mode_time_dark` and `brightness_mode_time_light`). 📈"
 )
+CONF_NORMALIZE_TANH, DEFAULT_NORMALIZE_TANH = "normalize_tanh", False
+DOCS[CONF_NORMALIZE_TANH] = (
+    "Scale the `tanh` brightness curve to reach the configured limits "
+    "at the start and end of each ramp. Only affects brightness in `tanh` mode."
+)
 CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK = (
     "brightness_mode_time_dark",
     900,
@@ -338,6 +351,24 @@ DOCS[CONF_SKIP_REDUNDANT_COMMANDS] = (
     "Disable if physical light states get out of sync with HA's recorded state."
 )
 
+CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE = "brightness_tolerance", 2
+DOCS[CONF_BRIGHTNESS_TOLERANCE] = (
+    "With `skip_redundant_commands`, omit brightness when the reported value "
+    "differs from the target by at most this many steps on Home Assistant's "
+    "0-255 scale. Zero requires an exact match."
+)
+
+CONF_MANUAL_BRIGHTNESS_THRESHOLD, DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD = (
+    "manual_brightness_threshold",
+    25,
+)
+DOCS[CONF_MANUAL_BRIGHTNESS_THRESHOLD] = (
+    "With `detect_non_ha_changes` and `take_over_control`, an external brightness "
+    "change must exceed this many steps on Home Assistant's 0-255 scale to count "
+    "as manual control. Zero detects any nonzero change. A threshold below "
+    "`brightness_tolerance` can pause adaptation even within that tolerance."
+)
+
 CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST = "zwave_multicast", False
 DOCS[CONF_ZWAVE_MULTICAST] = (
     "Experimental: group compatible non-secure Z-Wave dimmers during periodic "
@@ -390,6 +421,11 @@ SERVICE_APPLY = "apply"
 CONF_TURN_ON_LIGHTS = "turn_on_lights"
 DOCS[CONF_TURN_ON_LIGHTS] = "Whether to turn on lights that are currently off. 🔆"
 SERVICE_CHANGE_SWITCH_SETTINGS = "change_switch_settings"
+CONF_ADAPT_ON_CHANGE, DEFAULT_ADAPT_ON_CHANGE = "adapt_on_change", True
+DOCS[CONF_ADAPT_ON_CHANGE] = (
+    "Set to `false` to update the profile without immediately adjusting lights. "
+    "Applies to this call only and defaults to `true`."
+)
 CONF_USE_DEFAULTS = "use_defaults"
 DOCS[CONF_USE_DEFAULTS] = (
     "Sets the default values not specified in this service call. Options: "
@@ -438,6 +474,42 @@ def int_between(min_int: int, max_int: int) -> vol.All:
     return vol.All(vol.Coerce(int), vol.Range(min=min_int, max=max_int))
 
 
+class _SyncGroupSelector(selector.TextSelector):
+    """Normalize optional group names in YAML, actions and the options form."""
+
+    def __call__(self, data: Any) -> str:
+        if not isinstance(data, str):
+            msg = "Expected a synchronization group name"
+            raise vol.Invalid(msg)
+        name = data.strip()
+        return DEFAULT_SYNC_GROUP if name == NONE_STR else name
+
+
+class _BrightnessSlider(selector.NumberSelector):
+    """Use the same whole-step validation in YAML, actions and the options form."""
+
+    def __init__(self, maximum: int) -> None:
+        super().__init__(
+            selector.NumberSelectorConfig(
+                min=0,
+                max=maximum,
+                step=1,
+                mode=selector.NumberSelectorMode.SLIDER,
+            ),
+        )
+
+    def __call__(self, data: Any) -> int:
+        """Reject booleans and fractions before NumberSelector coerces to float."""
+        if not (
+            (type(data) is int and self.config["min"] <= data <= self.config["max"])
+            or (isinstance(data, float) and data.is_integer())
+            or (isinstance(data, str) and data.isascii() and data.isdecimal())
+        ):
+            msg = "Expected a whole number of brightness steps"
+            raise vol.Invalid(msg)
+        return int(super().__call__(data))
+
+
 VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     (CONF_LIGHTS, DEFAULT_LIGHTS, cv.entity_ids),  # type: ignore[arg-type]
     (
@@ -445,6 +517,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         DEFAULT_INTERVAL,
         vol.All(vol.Coerce(int), vol.Range(min=MIN_INTERVAL)),
     ),
+    (CONF_SYNC_GROUP, DEFAULT_SYNC_GROUP, _SyncGroupSelector()),
     (CONF_TRANSITION, DEFAULT_TRANSITION, VALID_TRANSITION),
     (CONF_INITIAL_TRANSITION, DEFAULT_INITIAL_TRANSITION, VALID_TRANSITION),
     (CONF_MIN_BRIGHTNESS, DEFAULT_MIN_BRIGHTNESS, int_between(1, 100)),
@@ -503,6 +576,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
             ),
         ),
     ),
+    (CONF_NORMALIZE_TANH, DEFAULT_NORMALIZE_TANH, bool),
     (CONF_BRIGHTNESS_MODE_TIME_DARK, DEFAULT_BRIGHTNESS_MODE_TIME_DARK, int),
     (CONF_BRIGHTNESS_MODE_TIME_LIGHT, DEFAULT_BRIGHTNESS_MODE_TIME_LIGHT, int),
     (
@@ -534,6 +608,11 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         ),
     ),
     (CONF_DETECT_NON_HA_CHANGES, DEFAULT_DETECT_NON_HA_CHANGES, bool),
+    (
+        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+        DEFAULT_MANUAL_BRIGHTNESS_THRESHOLD,
+        _BrightnessSlider(50),
+    ),
     (CONF_DETECT_COLOR_MODE_CHANGES, DEFAULT_DETECT_COLOR_MODE_CHANGES, bool),
     (
         CONF_AUTORESET_CONTROL,
@@ -560,6 +639,7 @@ VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
         DEFAULT_SKIP_REDUNDANT_COMMANDS,
         bool,
     ),
+    (CONF_BRIGHTNESS_TOLERANCE, DEFAULT_BRIGHTNESS_TOLERANCE, _BrightnessSlider(10)),
     (CONF_ZWAVE_MULTICAST, DEFAULT_ZWAVE_MULTICAST, bool),
     (CONF_INTERCEPT, DEFAULT_INTERCEPT, bool),
     (CONF_MULTI_LIGHT_INTERCEPT, DEFAULT_MULTI_LIGHT_INTERCEPT, bool),
@@ -578,7 +658,7 @@ def timedelta_as_int(value: timedelta) -> float:
 
 def validate_interval(value: Any, *, fallback_to_default: bool = False) -> timedelta:
     """Require at least one second, with a safe fallback for saved entries."""
-    interval = cv.time_period(value)
+    interval: timedelta = cv.time_period(value)
     if interval >= timedelta(seconds=MIN_INTERVAL):
         return interval
     if fallback_to_default:
@@ -651,10 +731,11 @@ def apply_service_schema() -> vol.Schema:
     )
 
 
-def change_switch_settings_schema() -> dict[vol.Marker, Any]:
+def change_switch_settings_schema() -> dict[str | vol.Marker, Any]:
     """Return the schema for the change_switch_settings service."""
-    args: dict[vol.Marker, Any] = {
+    args: dict[str | vol.Marker, Any] = {
         vol.Optional(CONF_USE_DEFAULTS, default="current"): cv.string,
+        vol.Optional(CONF_ADAPT_ON_CHANGE, default=DEFAULT_ADAPT_ON_CHANGE): bool,
     }
     # Modifying these after init isn't possible
     skip = (CONF_INTERVAL, CONF_NAME, CONF_LIGHTS)

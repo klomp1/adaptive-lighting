@@ -86,11 +86,12 @@ class SunEvents:
             astral.sun.sunrise if event == SunEvent.SUNRISE else astral.sun.sunset
         )
         try:
-            return astral_event(self.astral_observer, dt) + offset
+            event_time: datetime.datetime = astral_event(self.astral_observer, dt)
+            return event_time + offset
         except ValueError:
-            noon = astral.sun.noon(self.astral_observer, dt)
-            midnight = astral.sun.midnight(self.astral_observer, dt)
-            next_midnight = astral.sun.midnight(
+            noon: datetime.datetime = astral.sun.noon(self.astral_observer, dt)
+            midnight: datetime.datetime = astral.sun.midnight(self.astral_observer, dt)
+            next_midnight: datetime.datetime = astral.sun.midnight(
                 self.astral_observer,
                 dt + timedelta(days=1),
             )
@@ -370,6 +371,7 @@ class SunLightSettings:
     # What the dial's 0% end is. See `intensity_floor_is_sleep`.
     intensity_floor: Literal["sleep", "minimum"] = "sleep"
     use_xy_for_color_temp: bool = False
+    normalize_tanh: bool = False
 
     @cached_property
     def sun(self) -> SunEvents:
@@ -405,6 +407,8 @@ class SunLightSettings:
         light: float,
         y_min: float,
         y_max: float,
+        *,
+        normalize_tanh: bool = False,
     ) -> float:
         """Evaluate a sunrise or mirrored sunset ramp at `x` seconds from the event."""
         if event == SunEvent.SUNRISE:
@@ -419,6 +423,15 @@ class SunLightSettings:
             return at_x2 if x >= 0 else at_x1
         if mode == "linear":
             value = lerp(x, x1=x1, x2=x2, y1=at_x1, y2=at_x2)
+        elif normalize_tanh:
+            # Stretch the usual 5-95% progress over the whole brightness range.
+            # Hold exact endpoints outside the window, including transition lookahead.
+            if x <= x1:
+                return at_x1
+            if x >= x2:
+                return at_x2
+            progress = scaled_tanh(x, x1=x1, x2=x2)
+            value = lerp(progress, x1=5, x2=95, y1=at_x1, y2=at_x2)
         else:
             rising = event == SunEvent.SUNRISE
             value = scaled_tanh(
@@ -466,7 +479,7 @@ class SunLightSettings:
         base_ct = self._sun_event_ramp(
             event,
             x,
-            self.color_temp_mode,
+            cast('Literal["linear", "tanh"]', self.color_temp_mode),
             dark,
             light,
             self.min_color_temp,
@@ -491,6 +504,7 @@ class SunLightSettings:
                 self.brightness_mode_time_light.total_seconds(),
                 self.min_brightness,
                 self.max_brightness,
+                normalize_tanh=self.normalize_tanh,
             )
         return None
 

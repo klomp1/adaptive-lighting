@@ -22,6 +22,7 @@ from homeassistant.components.adaptive_lighting.const import (
     CONF_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     CONF_SUNRISE_TIME,
     CONF_SUNSET_TIME,
+    CONF_SYNC_GROUP,
     DEFAULT_INTERVAL,
     DEFAULT_MANUAL_CONTROL_ON_EXTERNAL_TURN_ON,
     DEFAULT_NAME,
@@ -200,7 +201,7 @@ async def test_options_schema_has_each_setting_once(hass):
         for field in [*serialized_schema, *serialized_advanced["schema"]]
     }
     for name in DEFAULT_DATA:
-        is_optional = name in OPTIONAL_TIMES | {CONF_LIGHTS}
+        is_optional = name in OPTIONAL_TIMES | {CONF_LIGHTS, CONF_SYNC_GROUP}
         assert fields[name]["required"] is not is_optional
         assert ("default" in fields[name]) is not is_optional
     assert len(OPTIONAL_TIMES) == 6

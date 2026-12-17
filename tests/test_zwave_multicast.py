@@ -121,7 +121,8 @@ async def test_dispatch(
         ),
     )
 
-    def record(command, context_id, *, transition_grace):
+    def record(command, context_id, *, transition_grace, brightness_tolerance):
+        assert brightness_tolerance == 2
         if failure == "bookkeeping" and command["entity_id"] == lights[1]:
             raise RuntimeError
         manager.last_service_data[command["entity_id"]] = command.copy()
@@ -151,6 +152,7 @@ async def test_dispatch(
         _sun_light_settings=settings,
         sleep_mode_switch=SimpleNamespace(is_on=False),
         _zwave_multicast=True,
+        _transition_brightness_tolerance=2,
         _name="test",
         prepare_adaptation_data=prepare,
         _adapt_light=AsyncMock(),
@@ -282,8 +284,14 @@ async def test_pre_send_failure_restores_bookkeeping(
     recorded_timers = []
     original_record = manager.record_adaptation_command
 
-    def record(command, context_id, *, transition_grace):
-        task = original_record(command, context_id, transition_grace=transition_grace)
+    def record(command, context_id, *, transition_grace, brightness_tolerance):
+        assert brightness_tolerance == 2
+        task = original_record(
+            command,
+            context_id,
+            transition_grace=transition_grace,
+            brightness_tolerance=brightness_tolerance,
+        )
         assert task is not None
         recorded_timers.append(task)
         if failure == "bookkeeping" and command["entity_id"] == lights[1]:
@@ -335,6 +343,7 @@ async def test_pre_send_failure_restores_bookkeeping(
         _take_over_control_mode=TakeOverControlMode.PAUSE_ALL,
         _sun_light_settings=settings,
         _zwave_multicast=True,
+        _transition_brightness_tolerance=2,
         _removed=False,
         _name="test",
         prepare_adaptation_data=prepare,

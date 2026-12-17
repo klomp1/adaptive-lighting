@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from homeassistant.auth.permissions.const import POLICY_CONTROL
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 from homeassistant.exceptions import Unauthorized, UnknownUser
 from homeassistant.helpers.target import (
     TargetSelection,
@@ -18,7 +18,7 @@ from .adaptation_utils import ServiceData
 
 _LOGGER = logging.getLogger(__name__)
 
-type ServiceCallDispatch = Callable[[], Awaitable[None]]
+type ServiceCallDispatch = Callable[[], Awaitable[ServiceResponse]]
 
 
 def target_entities(
@@ -111,9 +111,9 @@ def setup_service_call_interceptor(
             data = dict(call.data)
 
             # Call interceptor
-            result = intercept_func(call, data)
-            if result is not None:
-                additional = await result
+            intercept = intercept_func(call, data)
+            if intercept is not None:
+                additional = await intercept
 
             # Convert data back to read-only
             call.data = ReadOnlyDict(data)

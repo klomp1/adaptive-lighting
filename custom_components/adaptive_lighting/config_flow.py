@@ -7,12 +7,19 @@ import voluptuous as vol
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+)
 
 from .const import (  # pylint: disable=unused-import
     BASIC_OPTIONS,
+    CONF_BRIGHTNESS_TOLERANCE,
     CONF_INTERVAL,
     CONF_LIGHTS,
+    CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+    CONF_SYNC_GROUP,
+    DEFAULT_SYNC_GROUP,
     DOMAIN,
     EXTRA_VALIDATION,
     NONE_STR,
@@ -51,6 +58,20 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 entry = self.hass.config_entries.async_get_entry(entry_id)
                 if entry:
                     self.source_options = dict(entry.options)
+                    # Older UI entries and YAML imports can store settings in data.
+                    for key in (
+                        CONF_BRIGHTNESS_TOLERANCE,
+                        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+                        CONF_SYNC_GROUP,
+                    ):
+                        if key in entry.data and (
+                            entry.source == config_entries.SOURCE_IMPORT
+                            or key not in self.source_options
+                        ):
+                            self.source_options[key] = entry.data[key]
+                    # YAML imports materialize the empty default in entry.data.
+                    if self.source_options.get(CONF_SYNC_GROUP) == DEFAULT_SYNC_GROUP:
+                        self.source_options.pop(CONF_SYNC_GROUP)
                     if (interval := self.source_options.get(CONF_INTERVAL)) is not None:
                         self.source_options[CONF_INTERVAL] = validate_interval(
                             interval,
@@ -170,6 +191,7 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
             flat_input = self._flatten_section_input(user_input)
             # Explicitly override legacy values in entry.data when fields are cleared.
             flat_input.setdefault(CONF_LIGHTS, [])
+            flat_input.setdefault(CONF_SYNC_GROUP, DEFAULT_SYNC_GROUP)
             for name in optional_times:
                 flat_input[name] = flat_input.get(name) or NONE_STR
             validate_options(flat_input, errors)
@@ -202,7 +224,8 @@ class OptionsFlowHandler(config_entries.OptionsFlow):
         advanced_schema: dict[vol.Marker, Any] = {}
         for name, default, validation in VALIDATION_TUPLES:
             current = form_data.get(name, default)
-            if name == CONF_LIGHTS or name in optional_times:
+            key: vol.Marker
+            if name in (CONF_LIGHTS, CONF_SYNC_GROUP) or name in optional_times:
                 # A schema default would reinsert the old value when the field is cleared.
                 description = (
                     {"suggested_value": current}
