@@ -35,10 +35,18 @@ from .const import (  # pylint: disable=unused-import
     CONF_LIGHTS,
     CONF_MANUAL_BRIGHTNESS_THRESHOLD,
     CONF_NORMALIZE_TANH,
+    CONF_SUN_DOWN_MAX_BRIGHTNESS,
+    CONF_SUN_DOWN_MIN_BRIGHTNESS,
+    CONF_SUN_DOWN_TRANSITION,
+    CONF_SUN_UP_MAX_BRIGHTNESS,
+    CONF_SUN_UP_MIN_BRIGHTNESS,
+    CONF_SUN_UP_TRANSITION,
     CONF_SYNC_GROUP,
     CONF_TANH_ALIGNMENT_BEFORE_ONLY,
     CONF_TANH_ALIGNMENT_WINDOW,
+    CONF_WEATHER_CLOUD_HYSTERESIS,
     CONF_WEATHER_ENTITY,
+    CONF_WEATHER_HYSTERESIS,
     DAYLIGHT_VALIDATION_TUPLES,
     DEFAULT_AMBIENT_PRESET,
     DEFAULT_SYNC_GROUP,
@@ -62,6 +70,14 @@ OPTIONS_FLOW_DESCRIPTION_PLACEHOLDERS = {
     "docs_url": "https://github.com/basnijholt/adaptive-lighting#readme",
 }
 PROFILE_SLIDER_UNITS = {
+    CONF_WEATHER_HYSTERESIS: "s",
+    CONF_WEATHER_CLOUD_HYSTERESIS: "%",
+    CONF_SUN_UP_MIN_BRIGHTNESS: "%",
+    CONF_SUN_UP_MAX_BRIGHTNESS: "%",
+    CONF_SUN_UP_TRANSITION: "s",
+    CONF_SUN_DOWN_MIN_BRIGHTNESS: "%",
+    CONF_SUN_DOWN_MAX_BRIGHTNESS: "%",
+    CONF_SUN_DOWN_TRANSITION: "s",
     CONF_AMBIENT_BASE_BRIGHTNESS: "%",
     CONF_DAYLIGHT_RESPONSE_UP: "%",
     CONF_DAYLIGHT_RESPONSE_DOWN: "%",
@@ -219,8 +235,13 @@ def validate_options(user_input: dict[str, Any], errors: dict[str, str]) -> None
     if not errors:
         try:
             validate_daylight_bounds(user_input)
-        except vol.Invalid:
-            errors[CONF_DAYLIGHT_MIN_FACTOR] = "invalid_daylight_bounds"
+        except vol.Invalid as err:
+            key = str(err.path[0])
+            errors[key] = (
+                "invalid_daylight_bounds"
+                if key == CONF_DAYLIGHT_MIN_FACTOR
+                else "invalid_sun_brightness_bounds"
+            )
 
 
 def _apply_selected_preset(

@@ -26,6 +26,123 @@ target. The simulator uses the configured schedule because the live timer phase
 is unavailable for a simulated day. Check the running profile’s `tanh_end_time`
 and `tanh_end_shift` for the actual planned adjustment.
 
+### Weather filters, sun limits and evening brightness
+
+These controls are optional per profile. Leave the new settings at their
+defaults to keep the previous behavior. Configure them in the profile options
+or in YAML for an imported profile. The same settings are available through
+`adaptive_lighting.change_switch_settings`. Automations remain responsible for
+turning lights on and off.
+
+The following example uses a calculation-only profile. The actual sunrise and
+sunset determine which brightness range applies. The configured AL curve can
+still use a different schedule.
+
+```yaml
+adaptive_lighting:
+  - name: Example daylight
+    lights: []
+    daylight_mode: ambient
+    daylight_apply_to_profile: true
+    weather_entity: weather.example
+    weather_hysteresis: 300
+    weather_cloud_hysteresis: 5
+    ambient_base_brightness: 70
+    ambient_range: 20
+    ambient_cloud_weight: 0.5
+    sun_up_min_brightness: 40
+    sun_up_max_brightness: 85
+    sun_down_min_brightness: 25
+    sun_down_max_brightness: 55
+    sun_up_transition: 1800
+    sun_down_transition: 1200
+    evening_lock_mode: "off"
+```
+
+**Weather.** The first valid report is accepted immediately. A change from
+sunny to cloudy must last 300 seconds in this example. Another condition
+restarts the wait. Returning to sunny cancels it. During the wait the previous
+weather inputs stay in use. No second report is needed to confirm a stable
+condition. A missing, unavailable or expired source follows the existing
+fallback for its mode immediately and clears pending weather changes.
+
+Cloud cover has a separate threshold in percentage points. With a last
+accepted reading of 40%, a report of 43% is ignored and a report of 45% is
+accepted. Changes accumulate relative to the accepted value. The two filters
+work in all four weather modes, before any model-specific smoothing or
+Virtual lux hysteresis. Both default to zero. The ranges are 0–3600 seconds
+and 0–100 percentage points. Each profile keeps its own history in memory.
+Reloading starts a fresh weather history.
+
+**Brightness.** Ambient, Virtual and Windows support separate limits of
+1–100% for each side of the horizon. Windows needs a configured weather
+source. Set a pair of equal values for a fixed reference. The defaults are
+1% and 100% on both sides. Each minimum must be at most its corresponding
+maximum. The profile's own limits still apply when compensation is enabled.
+
+For example, if ALC computes 75% with the settings above, the two candidate
+levels are 75% while the sun is up and 55% while it is down. With stable
+weather, the reference is 65% ten minutes into the 20-minute sunset blend.
+The two durations are independent. Choose 0 for an immediate change or
+1–7200 seconds for a linear blend after the astronomical event. AL samples
+the curve for the end of its configured device transition as usual. The
+blend adds no extra light commands or periodic timer.
+
+These limits affect the ALC brightness reference before AL applies its own
+sunrise and sunset ramps, intensity and Sleep Mode. A final level below the
+daylight minimum can therefore be intentional. The color channel follows its
+own settings. With `daylight_apply_to_profile: false`, the same reference is
+available in preview while the AL curve continues without compensation.
+
+**Evening lock.** Choose one of the following settings per profile.
+
+| `evening_lock_mode` | Behavior |
+| --- | --- |
+| `"off"` | Default. No scheduled capture. Quote this value in YAML. |
+| `sunset` | Capture the ALC reference at the actual sunset. |
+| `time` | Capture at `evening_lock_time` in the Home Assistant time zone. The default is `"17:30:00"`. |
+
+The reference stays fixed until the next actual sunrise. This takes precedence
+over later changes from weather and sun limits, including any remaining blend.
+For example, locking at sunset with a 20-minute blend holds the starting level
+of that blend. To keep the full blend, lock later with a time or automation.
+With zero blend duration the sunset capture uses the sun-down range.
+Ordinary AL ramps, sleep, manual control and the profile's own brightness
+limits still apply. If there is no sunrise on a given day, the release time
+for that day is 06:00 local time. A day without sunset has no sunset capture.
+
+An automation can also hold the current reference on any event. This works
+even with the schedule set to `"off"`. The action flag `evening_lock` is
+optional and belongs only to this call.
+
+```yaml
+action: adaptive_lighting.change_switch_settings
+data:
+  entity_id: switch.adaptive_lighting_example_daylight
+  use_defaults: current
+  evening_lock: true
+```
+
+Repeating `true` leaves an existing hold unchanged. Send `false` to release it
+and skip automatic recapture for the rest of the active evening window.
+A later explicit `true` can lock again. Changing only the lock sends no
+light command. The next normal adaptation uses the updated reference.
+
+The profile exposes `evening_locked`, `evening_brightness_pct` and
+`evening_lock_until` (UTC). Use `ambient_brightness_pct` in Ambient or Virtual,
+and `daylight_brightness_pct` in Windows, to read the effective reference.
+The `explain` action shows the same hold and, when filtering is configured,
+the accepted condition and cloud cover. A compatible saved hold or manual
+release survives a restart until its deadline. Changing model, weather source
+or active lock schedule invalidates that saved state. If Home Assistant was
+offline at capture and no compatible hold exists, the profile uses the inputs
+available when it starts. It cannot reconstruct missed weather reports.
+
+The simulator calculates scheduled holds independently, including an evening
+that began the previous day. Its fixed weather scenarios have no changing
+weather reports to filter. Live manual holds, external automation events and
+filter history from the previous day are outside the simulation.
+
 ### Before upgrading
 
 1. Back up Home Assistant, including the entire existing integration, your

@@ -86,6 +86,11 @@ change_switch_settings:
       default: true
       selector:
         boolean: null
+    evening_lock:
+      description: Set to `true` to hold the current daylight brightness reference or `false` to release it. Omit to leave the lock unchanged.
+      required: false
+      selector:
+        boolean: null
     sync_group:
       description: Profiles with the same group name and effective interval (including `send_split_delay`) share a timer and calculation time. Each profile keeps its own settings. Leave blank for independent updates.
       example: shared
@@ -132,6 +137,102 @@ change_switch_settings:
       selector:
         entity:
           domain: weather
+    weather_hysteresis:
+      description: Seconds a changed weather condition must persist before it affects daylight compensation. Zero accepts changes immediately.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 1
+          mode: slider
+          unit_of_measurement: s
+    weather_cloud_hysteresis:
+      description: Ignore changes smaller than this many percentage points from the last accepted cloud cover. Zero accepts all changes.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    sun_up_min_brightness:
+      description: Minimum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    sun_up_max_brightness:
+      description: Maximum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    sun_up_transition:
+      description: Seconds to blend from night to day brightness limits after actual sunrise. Zero switches limits immediately.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 7200
+          step: 1
+          mode: slider
+          unit_of_measurement: s
+    sun_down_min_brightness:
+      description: Minimum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    sun_down_max_brightness:
+      description: Maximum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 100
+          step: 1
+          mode: slider
+          unit_of_measurement: '%'
+    sun_down_transition:
+      description: Seconds to blend from day to night brightness limits after actual sunset. Zero switches limits immediately.
+      required: false
+      selector:
+        number:
+          min: 0
+          max: 7200
+          step: 1
+          mode: slider
+          unit_of_measurement: s
+    evening_lock_mode:
+      description: Hold the daylight brightness reference at actual sunset or a local time. The AL brightness curve and Sleep Mode remain active. Quote `off` in YAML to disable the schedule.
+      required: false
+      selector:
+        select:
+          options:
+          - 'off'
+          - sunset
+          - time
+          translation_key: evening_lock_mode
+    evening_lock_time:
+      description: Local time (HH:MM:SS) to hold the daylight brightness reference when the evening lock mode is `time`.
+      required: false
+      example: '17:30:00'
+      selector:
+        time: null
     daylight_reduction:
       description: Maximum daytime brightness reduction in strong, clear daylight (0-100%). Used by the simple model when a weather entity is selected.
       required: false

@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from . import const
 from .switch import ambient_target, async_check_read, async_profile_for_read
 from .weather_freshness import weather_status
+from .window_daylight import finite_number
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
@@ -56,6 +57,8 @@ def _channel(switch: AdaptiveSwitch, *, color: bool) -> dict[str, Any]:
     parts: dict[str, float] = {}
     adjustment = switch._ambient_adjustment(channel, span, details=parts)
     result = ambient_target(adjustment, base, low, high)
+    if not color and switch._daylight_control is not None:
+        result = switch._daylight_control.endpoint(dt_util.utcnow(), result)
     return {
         "base": base,
         "contributions": {k: round(v, 6) for k, v in parts.items()},
@@ -104,6 +107,14 @@ async def _explain(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
             )
         },
     }
+    result.update(switch._lock_attributes())
+    if switch._weather_filter is not None:
+        coverage = finite_number(
+            weather.attributes.get("cloud_coverage") if weather is not None else None,
+        )
+        result["effective_cloud_coverage"] = (
+            coverage if coverage is not None and 0 <= coverage <= 100 else None
+        )
     if switch._ambient_weights is not None:
         result.update(
             preview=not settings[const.CONF_DAYLIGHT_APPLY_TO_PROFILE],
@@ -118,6 +129,7 @@ async def _explain(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
     elif switch._window is not None:
         result.update(
             preview=not settings[const.CONF_DAYLIGHT_APPLY_TO_PROFILE],
+            day_brightness_pct=switch._ambient_brightness(),
             daylight_factor=switch._window_factor(),
             daylight_raw_factor=switch._window.raw,
         )

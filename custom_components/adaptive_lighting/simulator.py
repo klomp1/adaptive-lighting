@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
@@ -18,6 +19,8 @@ from homeassistant.util import dt as dt_util
 from . import const
 from .ambient import AmbientWeights, ambient_adjustment
 from .daylight import sky_transmission
+from .daylight_control import DaylightControl
+from .daylight_limits import evening_lock_window
 from .switch import (
     _current_weather,
     ambient_target,
@@ -34,6 +37,8 @@ from .window_daylight import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 
     from .color_and_brightness import SunLightSettings
@@ -164,6 +169,14 @@ class _Profile:
                 precipitation=data[const.CONF_DAYLIGHT_PRECIPITATION_WEIGHT],
                 curve=data[const.CONF_DAYLIGHT_WEATHER_CURVE],
             )
+        self.control = (
+            DaylightControl(settings, data)
+            if self.mode in ("ambient", "virtual") or self.windows is not None
+            else None
+        )
+        self.scheduled = (
+            self.control is not None and data[const.CONF_EVENING_LOCK_MODE] != "off"
+        )
         self.brightness, self.color = (
             AmbientWeights(
                 **{
@@ -178,11 +191,15 @@ class _Profile:
     @property
     def needs_history(self) -> bool:
         """Only stateful filters require intermediate samples."""
-        return self.windows is not None or (
-            self.virtual is not None
-            and bool(
-                self.data[const.CONF_AMBIENT_LUX_SMOOTHING]
-                or self.data[const.CONF_AMBIENT_LUX_HYSTERESIS],
+        return (
+            self.scheduled
+            or self.windows is not None
+            or (
+                self.virtual is not None
+                and bool(
+                    self.data[const.CONF_AMBIENT_LUX_SMOOTHING]
+                    or self.data[const.CONF_AMBIENT_LUX_HYSTERESIS],
+                )
             )
         )
 
@@ -221,6 +238,31 @@ class _Profile:
                 maximum=d[const.CONF_DAYLIGHT_MAX_FACTOR],
             )
 
+    def capture(
+        self,
+        moment: datetime,
+        observe: Callable[[datetime], _Observation],
+    ) -> None:
+        """Sample the exact start, even for a lock carried over from yesterday."""
+        if self.control is None or not self.scheduled:
+            return
+        if self.control.lock and self.control.lock.until > moment:
+            return
+        window = evening_lock_window(
+            moment,
+            self.settings.astral_observer,
+            self.settings.timezone,
+            self.data,
+        )
+        if window is None:
+            return
+        start, _ = window
+        # Do not add filter steps to the regular one-minute simulation grid.
+        snapshot = deepcopy(self)
+        at_start = observe(start)
+        snapshot.advance(at_start)
+        self.control.update(start, lambda: snapshot._day_brightness(at_start))
+
     def _adjust(
         self,
         observation: _Observation,
@@ -234,7 +276,7 @@ class _Profile:
             observation.rising,
             self.weather.condition,
             self.weather.cloud,
-            local.hour + local.minute / 60,
+            local.hour + local.minute / 60 + local.second / 3600,
             weights=weights,
             span=span,
             curve=self.data[const.CONF_DAYLIGHT_WEATHER_CURVE],
@@ -242,19 +284,34 @@ class _Profile:
             uv_index=self.weather.uv,
         )
 
+    def _day_brightness(self, observation: _Observation) -> int:
+        curve = self.settings
+        d = self.data
+        if self.mode in ("ambient", "virtual"):
+            return ambient_target(
+                self._adjust(observation, self.brightness, d[const.CONF_AMBIENT_RANGE]),
+                d[const.CONF_AMBIENT_BASE_BRIGHTNESS] or curve.max_brightness,
+                curve.min_brightness if self.apply else 1,
+                curve.max_brightness if self.apply else 100,
+            )
+        if self.windows and self.factor is not None:
+            return max(
+                min(curve.min_brightness, curve.max_brightness),
+                round(curve.max_brightness * self.factor),
+            )
+        return curve.max_brightness
+
     def sample(self, observation: _Observation) -> dict[str, Any]:
         """Compute the daytime endpoints and the AL output at this instant."""
         d = self.data
         curve = self.settings
-        brightness = curve.max_brightness
+        brightness = self._day_brightness(observation)
+        if self.control:
+            brightness = self.control.endpoint(observation.moment, brightness)
+            if self.apply:
+                curve = replace(curve, ambient_brightness=lambda: brightness)
         kelvin = curve.max_color_temp
         if self.mode in ("ambient", "virtual"):
-            brightness = ambient_target(
-                self._adjust(observation, self.brightness, d[const.CONF_AMBIENT_RANGE]),
-                d[const.CONF_AMBIENT_BASE_BRIGHTNESS] or brightness,
-                curve.min_brightness if self.apply else 1,
-                brightness if self.apply else 100,
-            )
             span = d[const.CONF_AMBIENT_COLOR_RANGE]
             base = d[const.CONF_AMBIENT_BASE_COLOR_TEMP]
             kelvin = ambient_target(
@@ -269,17 +326,8 @@ class _Profile:
                 )
                 curve = replace(
                     curve,
-                    ambient_brightness=lambda: brightness,
                     ambient_color_temp=(lambda: kelvin) if adjust_kelvin else None,
                 )
-        elif self.windows and self.factor is not None:
-            factor = self.factor
-            brightness = max(
-                min(curve.min_brightness, brightness),
-                round(brightness * factor),
-            )
-            if self.apply:
-                curve = replace(curve, daylight_endpoint_factor=lambda: factor)
         elif self.mode == "simple" and d[const.CONF_WEATHER_ENTITY]:
             sky = sky_transmission(self.weather.condition, self.weather.cloud) or 0.0
             curve = replace(curve, daylight_factor=lambda: sky)
@@ -317,17 +365,22 @@ def _simulate(
         for offset in range(-2, 4)
         for event in (astral.sun.noon, astral.sun.midnight)
     )
-    interval = 1 if any(p.needs_history for p in profiles.values()) else step
-    samples = []
-    for index in range(0, int((end - start).total_seconds() // 60), interval):
-        moment = start + timedelta(minutes=index)
-        observation = _Observation(
+
+    def observe(moment: datetime) -> _Observation:
+        return _Observation(
             moment,
             round(astral.sun.elevation(observer, moment), 2),
             round(astral.sun.azimuth(observer, moment), 2),
             next(rising for boundary, rising in turns if boundary > moment),
         )
+
+    interval = 1 if any(p.needs_history for p in profiles.values()) else step
+    samples = []
+    for index in range(0, int((end - start).total_seconds() // 60), interval):
+        moment = start + timedelta(minutes=index)
+        observation = observe(moment)
         for profile in profiles.values():
+            profile.capture(moment, observe)
             profile.advance(observation)
         if index % step == 0:
             samples.append(
@@ -367,6 +420,7 @@ async def _snapshot(
         tanh_ramp=None,
         daylight_factor=None,
         daylight_endpoint_factor=None,
+        daylight_control=None,
         ambient_brightness=None,
         ambient_color_temp=None,
     )

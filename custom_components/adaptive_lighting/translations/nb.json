@@ -67,6 +67,34 @@
           "sleep_color_temp": "Brukes når fargemodusen for søvn er satt til `color_temp`."
         },
         "sections": {
+          "daylight_controls": {
+            "name": "Vær, lysstyrkegrenser og kveldslås",
+            "description": "Filtrer værendringer i alle modeller. I vindusmodellen, Ambient og Virtuelt dagslys kan du også velge egne lysstyrkegrenser når solen er oppe eller nede, og låse kveldsverdien.",
+            "data": {
+              "weather_hysteresis": "Forsinkelse ved værendring",
+              "weather_cloud_hysteresis": "Minste endring i skydekke (prosentpoeng)",
+              "sun_up_min_brightness": "Laveste lysstyrke når solen er oppe",
+              "sun_up_max_brightness": "Høyeste lysstyrke når solen er oppe",
+              "sun_up_transition": "Overgang etter soloppgang",
+              "sun_down_min_brightness": "Laveste lysstyrke når solen er nede",
+              "sun_down_max_brightness": "Høyeste lysstyrke når solen er nede",
+              "sun_down_transition": "Overgang etter solnedgang",
+              "evening_lock_mode": "Når kveldsverdien skal låses",
+              "evening_lock_time": "Lokalt klokkeslett for kveldslås"
+            },
+            "data_description": {
+              "weather_hysteresis": "Velg hvor mange sekunder en ny værtilstand må vare før den tas i bruk. Gjelder alle modeller. Velg 0 for å bruke endringer med en gang.",
+              "weather_cloud_hysteresis": "Ignorer endringer under denne grensen, målt fra sist godkjente skydekke. For eksempel er en økning fra 40 til 45 % en endring på 5 prosentpoeng. Velg 0 for å slå av filteret.",
+              "sun_up_min_brightness": "Nedre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt.",
+              "sun_up_max_brightness": "Øvre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt.",
+              "sun_up_transition": "Antall sekunder for å gå gradvis over til dagsverdien etter faktisk soloppgang. Velg 0 for å bytte med en gang.",
+              "sun_down_min_brightness": "Nedre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt.",
+              "sun_down_max_brightness": "Øvre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt.",
+              "sun_down_transition": "Antall sekunder for å gå gradvis over til kveldsverdien etter faktisk solnedgang. Velg 0 for å bytte med en gang.",
+              "evening_lock_mode": "Lås beregnet ALC-lysstyrke ved faktisk solnedgang eller et fast klokkeslett frem til neste faktiske soloppgang. AL-kurver og søvnmodus fortsetter som vanlig. Bruk `\"off\"` med anførselstegn i YAML for å deaktivere tidsplanen.",
+              "evening_lock_time": "Velg klokkeslett i lokal tid (TT:MM:SS). Brukes bare når kveldslås er satt til et fast klokkeslett."
+            }
+          },
           "virtual_daylight": {
             "name": "Virtuelt dagslys",
             "description": "Beregn dagslyset ut fra sol, vær og vindusretning. Velg hvor mye og hvor raskt lyset skal endres.",
@@ -320,7 +348,8 @@
       "option_error": "En eller flere valgte innstillinger er ugyldige",
       "entity_missing": "Et utvalgt lys ble ikke funnet",
       "invalid_daylight_bounds": "Laveste lysfaktor må være mindre enn eller lik høyeste lysfaktor.",
-      "invalid_daylight_facades": "Skriv vindusretningene som asimut:vekt:halvbredde, adskilt med komma."
+      "invalid_daylight_facades": "Skriv vindusretningene som asimut:vekt:halvbredde, adskilt med komma.",
+      "invalid_sun_brightness_bounds": "Velg en minsteverdi som er lavere enn eller lik maksverdien både når solen er oppe og når den er nede."
     }
   },
   "services": {
@@ -333,6 +362,10 @@
         "adapt_on_change": {
           "description": "Velg `false` for å oppdatere profilen uten å regulere lysene umiddelbart. Valget gjelder bare dette kallet. Standardverdien er `true`.",
           "name": "Reguler lysene ved endring"
+        },
+        "evening_lock": {
+          "name": "Lås kveldsverdien nå",
+          "description": "Velg `true` for å låse beregnet ALC-lysstyrke frem til neste faktiske soloppgang. Velg `false` for å frigjøre verdien og hoppe over automatisk låsing resten av den aktive perioden. Selve låsingen sender ingen lyskommando."
         },
         "sync_group": {
           "description": "Bruk samme gruppenavn og effektive intervall (inkludert `send_split_delay`) for å synkronisere periodiske beregninger. Angi en tom tekststreng for å forlate gruppen.",
@@ -357,6 +390,46 @@
         "weather_entity": {
           "name": "Værkilde",
           "description": "Den enkle modellen og vindusmodellen krever en værkilde. Ambient og Virtuelt dagslys kan bruke solposisjon og klokkeslett uten værkilde. Når værdata mangler, beregner Virtuelt dagslys lysnivået for klar himmel."
+        },
+        "weather_hysteresis": {
+          "name": "Forsinkelse ved værendring",
+          "description": "Velg hvor mange sekunder en ny værtilstand må vare før den tas i bruk. Gjelder alle modeller. Velg 0 for å bruke endringer med en gang."
+        },
+        "weather_cloud_hysteresis": {
+          "name": "Minste endring i skydekke (prosentpoeng)",
+          "description": "Ignorer endringer under denne grensen, målt fra sist godkjente skydekke. For eksempel er en økning fra 40 til 45 % en endring på 5 prosentpoeng. Velg 0 for å slå av filteret."
+        },
+        "sun_up_min_brightness": {
+          "name": "Laveste lysstyrke når solen er oppe",
+          "description": "Nedre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt."
+        },
+        "sun_up_max_brightness": {
+          "name": "Høyeste lysstyrke når solen er oppe",
+          "description": "Øvre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt."
+        },
+        "sun_up_transition": {
+          "name": "Overgang etter soloppgang",
+          "description": "Antall sekunder for å gå gradvis over til dagsverdien etter faktisk soloppgang. Velg 0 for å bytte med en gang."
+        },
+        "sun_down_min_brightness": {
+          "name": "Laveste lysstyrke når solen er nede",
+          "description": "Nedre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt."
+        },
+        "sun_down_max_brightness": {
+          "name": "Høyeste lysstyrke når solen er nede",
+          "description": "Øvre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt."
+        },
+        "sun_down_transition": {
+          "name": "Overgang etter solnedgang",
+          "description": "Antall sekunder for å gå gradvis over til kveldsverdien etter faktisk solnedgang. Velg 0 for å bytte med en gang."
+        },
+        "evening_lock_mode": {
+          "name": "Når kveldsverdien skal låses",
+          "description": "Lås beregnet ALC-lysstyrke ved faktisk solnedgang eller et fast klokkeslett frem til neste faktiske soloppgang. AL-kurver og søvnmodus fortsetter som vanlig. Bruk `\"off\"` med anførselstegn i YAML for å deaktivere tidsplanen."
+        },
+        "evening_lock_time": {
+          "name": "Lokalt klokkeslett for kveldslås",
+          "description": "Velg klokkeslett i lokal tid (TT:MM:SS). Brukes bare når kveldslås er satt til et fast klokkeslett."
         },
         "daylight_reduction": {
           "name": "Maksimal dagslysreduksjon",
@@ -916,6 +989,13 @@
         "30": "30 minutter",
         "60": "60 minutter",
         "120": "120 minutter"
+      }
+    },
+    "evening_lock_mode": {
+      "options": {
+        "off": "Av",
+        "sunset": "Ved faktisk solnedgang",
+        "time": "På et fast lokalt klokkeslett"
       }
     }
   },

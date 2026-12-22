@@ -1,6 +1,7 @@
 """Constants for the Adaptive Lighting integration."""
 
 import math
+import re
 from datetime import timedelta
 from enum import Enum
 from typing import Any
@@ -392,6 +393,30 @@ DOCS[CONF_WEATHER_ENTITY] = (
     "solar position and time of day without one. Virtual assumes clear skies "
     "for the lux estimate when weather data is missing."
 )
+CONF_WEATHER_HYSTERESIS = "weather_hysteresis"
+CONF_WEATHER_CLOUD_HYSTERESIS = "weather_cloud_hysteresis"
+CONF_SUN_UP_MIN_BRIGHTNESS = "sun_up_min_brightness"
+CONF_SUN_UP_MAX_BRIGHTNESS = "sun_up_max_brightness"
+CONF_SUN_UP_TRANSITION = "sun_up_transition"
+CONF_SUN_DOWN_MIN_BRIGHTNESS = "sun_down_min_brightness"
+CONF_SUN_DOWN_MAX_BRIGHTNESS = "sun_down_max_brightness"
+CONF_SUN_DOWN_TRANSITION = "sun_down_transition"
+CONF_EVENING_LOCK_MODE = "evening_lock_mode"
+CONF_EVENING_LOCK_TIME = "evening_lock_time"
+DOCS.update(
+    {
+        CONF_WEATHER_HYSTERESIS: "Seconds a changed weather condition must persist before it affects daylight compensation. Zero accepts changes immediately.",
+        CONF_WEATHER_CLOUD_HYSTERESIS: "Ignore changes smaller than this many percentage points from the last accepted cloud cover. Zero accepts all changes.",
+        CONF_SUN_UP_MIN_BRIGHTNESS: "Minimum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
+        CONF_SUN_UP_MAX_BRIGHTNESS: "Maximum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
+        CONF_SUN_UP_TRANSITION: "Seconds to blend from night to day brightness limits after actual sunrise. Zero switches limits immediately.",
+        CONF_SUN_DOWN_MIN_BRIGHTNESS: "Minimum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
+        CONF_SUN_DOWN_MAX_BRIGHTNESS: "Maximum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
+        CONF_SUN_DOWN_TRANSITION: "Seconds to blend from day to night brightness limits after actual sunset. Zero switches limits immediately.",
+        CONF_EVENING_LOCK_MODE: "Hold the daylight brightness reference at actual sunset or a local time. The AL brightness curve and Sleep Mode remain active. Quote `off` in YAML to disable the schedule.",
+        CONF_EVENING_LOCK_TIME: "Local time (HH:MM:SS) to hold the daylight brightness reference when the evening lock mode is `time`.",
+    },
+)
 CONF_DAYLIGHT_REDUCTION = "daylight_reduction"
 DOCS[CONF_DAYLIGHT_REDUCTION] = (
     "Maximum daytime brightness reduction in strong, clear daylight (0-100%). "
@@ -590,6 +615,11 @@ DOCS[CONF_ADAPT_ON_CHANGE] = (
     "Set to `false` to update the profile without immediately adjusting lights. "
     "Applies to this call only and defaults to `true`."
 )
+CONF_EVENING_LOCK = "evening_lock"
+DOCS[CONF_EVENING_LOCK] = (
+    "Set to `true` to hold the current daylight brightness reference or `false` "
+    "to release it. Omit to leave the lock unchanged."
+)
 CONF_USE_DEFAULTS = "use_defaults"
 DOCS[CONF_USE_DEFAULTS] = (
     "Sets the default values not specified in this service call. Options: "
@@ -685,11 +715,31 @@ class _WholeNumberSlider(selector.NumberSelector):
         return int(data)
 
 
+class _EveningLockTimeSelector(selector.TimeSelector):
+    """Keep local times serializable in profile data, settings and actions."""
+
+    def __call__(self, data: Any) -> str:
+        if not isinstance(data, str) or not re.fullmatch(
+            r"[0-9]{2}:[0-9]{2}(?::[0-9]{2})?",
+            data,
+        ):
+            msg = "Expected a local time in HH:MM:SS format"
+            raise vol.Invalid(msg)
+        return cv.time(data).isoformat()
+
+
 def validate_daylight_bounds(profile: dict[str, Any]) -> dict[str, Any]:
     """Validate the effective pair, including settings retained by a partial update."""
     if profile[CONF_DAYLIGHT_MIN_FACTOR] > profile[CONF_DAYLIGHT_MAX_FACTOR]:
         msg = "Minimum daylight factor exceeds the maximum"
         raise vol.Invalid(msg, path=[CONF_DAYLIGHT_MIN_FACTOR])
+    for low, high in (
+        (CONF_SUN_UP_MIN_BRIGHTNESS, CONF_SUN_UP_MAX_BRIGHTNESS),
+        (CONF_SUN_DOWN_MIN_BRIGHTNESS, CONF_SUN_DOWN_MAX_BRIGHTNESS),
+    ):
+        if profile[low] > profile[high]:
+            msg = f"{low} exceeds {high}"
+            raise vol.Invalid(msg, path=[low])
     return profile
 
 
@@ -745,6 +795,14 @@ PROFILE_SLIDERS = {
         ),
         (-1, 1, 0.01),
     ),
+    CONF_WEATHER_HYSTERESIS: (0, 3600, 1),
+    CONF_WEATHER_CLOUD_HYSTERESIS: (0, 100, 1),
+    CONF_SUN_UP_MIN_BRIGHTNESS: (1, 100, 1),
+    CONF_SUN_UP_MAX_BRIGHTNESS: (1, 100, 1),
+    CONF_SUN_UP_TRANSITION: (0, 7200, 1),
+    CONF_SUN_DOWN_MIN_BRIGHTNESS: (1, 100, 1),
+    CONF_SUN_DOWN_MAX_BRIGHTNESS: (1, 100, 1),
+    CONF_SUN_DOWN_TRANSITION: (0, 7200, 1),
     CONF_DAYLIGHT_CALIBRATION: (-0.15, 0.15, 0.01),
     CONF_DAYLIGHT_RESPONSE_UP: (0, 100, 1),
     CONF_DAYLIGHT_RESPONSE_DOWN: (0, 100, 1),
@@ -777,6 +835,39 @@ for _key in (*DAYLIGHT_WINDOW_BEARINGS, CONF_AMBIENT_BASE_COLOR_TEMP):
 VALID_WEATHER_ENTITY = vol.Any(NONE_STR, cv.entity_domain("weather"))
 
 
+_DAYLIGHT_CONTROLS: list[tuple[str, Any, Any]] = [
+    (CONF_WEATHER_HYSTERESIS, 0, _SLIDER_VALIDATORS[CONF_WEATHER_HYSTERESIS]),
+    (
+        CONF_WEATHER_CLOUD_HYSTERESIS,
+        0,
+        _SLIDER_VALIDATORS[CONF_WEATHER_CLOUD_HYSTERESIS],
+    ),
+    (CONF_SUN_UP_MIN_BRIGHTNESS, 1, _SLIDER_VALIDATORS[CONF_SUN_UP_MIN_BRIGHTNESS]),
+    (CONF_SUN_UP_MAX_BRIGHTNESS, 100, _SLIDER_VALIDATORS[CONF_SUN_UP_MAX_BRIGHTNESS]),
+    (CONF_SUN_UP_TRANSITION, 0, _SLIDER_VALIDATORS[CONF_SUN_UP_TRANSITION]),
+    (CONF_SUN_DOWN_MIN_BRIGHTNESS, 1, _SLIDER_VALIDATORS[CONF_SUN_DOWN_MIN_BRIGHTNESS]),
+    (
+        CONF_SUN_DOWN_MAX_BRIGHTNESS,
+        100,
+        _SLIDER_VALIDATORS[CONF_SUN_DOWN_MAX_BRIGHTNESS],
+    ),
+    (CONF_SUN_DOWN_TRANSITION, 0, _SLIDER_VALIDATORS[CONF_SUN_DOWN_TRANSITION]),
+    (
+        CONF_EVENING_LOCK_MODE,
+        "off",
+        selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=["off", "sunset", "time"],
+                mode=selector.SelectSelectorMode.DROPDOWN,
+                translation_key=CONF_EVENING_LOCK_MODE,
+            ),
+        ),
+    ),
+    (CONF_EVENING_LOCK_TIME, "17:30:00", _EveningLockTimeSelector()),
+]
+DAYLIGHT_CONTROL_KEYS = tuple(key for key, _, _ in _DAYLIGHT_CONTROLS)
+
+
 DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
     (
         CONF_AMBIENT_PRESET,
@@ -789,6 +880,7 @@ DAYLIGHT_VALIDATION_TUPLES: list[tuple[str, Any, Any]] = [
             ),
         ),
     ),
+    *_DAYLIGHT_CONTROLS,
     (CONF_WEATHER_ENTITY, NONE_STR, VALID_WEATHER_ENTITY),
     (CONF_DAYLIGHT_REDUCTION, 30, int_between(0, 100)),
     (
@@ -1013,6 +1105,7 @@ def _weight_fields(*signals: str) -> tuple[str, ...]:
 def _option_sections() -> dict[str, tuple[str, ...]]:
     """Share the form layout with the translation generator."""
     sections = {
+        "daylight_controls": DAYLIGHT_CONTROL_KEYS,
         "virtual_daylight": (
             CONF_DAYLIGHT_FACADES,
             CONF_AMBIENT_LUX_REFERENCE,
@@ -1141,6 +1234,7 @@ def change_switch_settings_schema() -> dict[str | vol.Marker, Any]:
     """Return the schema for the change_switch_settings service."""
     args: dict[str | vol.Marker, Any] = {
         vol.Optional(CONF_USE_DEFAULTS, default="current"): cv.string,
+        vol.Optional(CONF_EVENING_LOCK): cv.boolean,
         vol.Optional(CONF_ADAPT_ON_CHANGE, default=DEFAULT_ADAPT_ON_CHANGE): bool,
     }
     # Modifying these after init isn't possible

@@ -46,14 +46,14 @@ def _type_to_str(type_: Any) -> str:  # noqa: PLR0911
     """Convert a (voluptuous) type to a string."""
     if type_ is VALID_WEATHER_ENTITY:
         return "weather `entity_id`"
-    if type_ is validate_facade_spec:
+    if type_ is validate_facade_spec or isinstance(type_, selector.TextSelector):
         return "`str`"
     if type_ == cv.entity_ids:
         return "list of `entity_id`s"
     if type_ in (bool, int, float, str):
         return f"`{type_.__name__}`"
-    if isinstance(type_, selector.TextSelector):
-        return "`str`"
+    if isinstance(type_, selector.TimeSelector):
+        return "`HH:MM:SS`"
     if type_ == cv.boolean:
         return "bool"
     if isinstance(type_, vol.All):

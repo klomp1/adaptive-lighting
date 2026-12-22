@@ -396,6 +396,7 @@ class SunLightSettings:
     daylight_endpoint_factor: Callable[[], float] | None = None
     ambient_brightness: Callable[[], int] | None = None
     ambient_color_temp: Callable[[], int] | None = None
+    daylight_control: Callable[[datetime.datetime, int], int] | None = None
 
     def aligned_ramp(
         self,
@@ -572,6 +573,8 @@ class SunLightSettings:
                 min(self.min_brightness, self.max_brightness),
                 round(self.max_brightness * self.daylight_endpoint_factor()),
             )
+        if self.daylight_control is not None:
+            day_brightness = self.daylight_control(dt, day_brightness)
         assert self.brightness_mode in ("default", "linear", "tanh")
         if self.brightness_mode == "default":
             brightness = self._brightness_pct_default(dt, day_brightness)

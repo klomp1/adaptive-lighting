@@ -86,6 +86,7 @@ from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.event import (
     EventStateChangedData,
     async_call_later,
+    async_track_point_in_utc_time,
     async_track_state_change_event,
     async_track_time_interval,
 )
@@ -164,6 +165,9 @@ from .const import (
     CONF_DAYLIGHT_WEATHER_CURVE,
     CONF_DETECT_COLOR_MODE_CHANGES,
     CONF_DETECT_NON_HA_CHANGES,
+    CONF_EVENING_LOCK,
+    CONF_EVENING_LOCK_MODE,
+    CONF_EVENING_LOCK_TIME,
     CONF_EXPAND_LIGHT_GROUPS,
     CONF_INCLUDE_CONFIG_IN_ATTRIBUTES,
     CONF_INITIAL_TRANSITION,
@@ -208,8 +212,11 @@ from .const import (
     CONF_TURN_ON_LIGHTS,
     CONF_USE_DEFAULTS,
     CONF_USE_XY_FOR_COLOR_TEMP,
+    CONF_WEATHER_CLOUD_HYSTERESIS,
     CONF_WEATHER_ENTITY,
+    CONF_WEATHER_HYSTERESIS,
     CONF_ZWAVE_MULTICAST,
+    DAYLIGHT_CONTROL_KEYS,
     DAYLIGHT_WEIGHT_DEFAULTS,
     DAYLIGHT_WINDOW_BEARINGS,
     DEFAULT_ADAPT_ON_CHANGE,
@@ -235,6 +242,7 @@ from .const import (
     validate_interval,
 )
 from .daylight import WeatherDaylight, sky_transmission
+from .daylight_control import DaylightControl, EveningLock
 from .hass_utils import (
     async_check_target_permissions,
     setup_service_call_interceptor,
@@ -249,6 +257,7 @@ from .helpers import (
 )
 from .presets import expand_preset
 from .virtual_daylight import VirtualDaylight, estimate_daylight
+from .weather_filter import WeatherHysteresis, WeatherReading
 from .weather_freshness import async_track_weather, weather_status
 from .window_daylight import (
     WeatherWeights,
@@ -304,6 +313,7 @@ _WINDOW_TUNING_DEFAULTS = {
 _AMBIENT_MODES = ("ambient", "virtual")
 _PREVIEW_MODES = (*_AMBIENT_MODES, "windows")
 _PREVIEW_OPTIONS = {
+    *DAYLIGHT_CONTROL_KEYS,
     CONF_WEATHER_ENTITY,
     CONF_DAYLIGHT_MODE,
     *_WINDOW_TUNING_DEFAULTS,
@@ -567,6 +577,23 @@ def _switches_from_service_call(
     raise ServiceValidationError(msg)
 
 
+def _passive_options(switch: AdaptiveSwitch) -> set[str]:
+    """Settings that must never interrupt an ongoing transition on their own."""
+    passive = {
+        CONF_BRIGHTNESS_TOLERANCE,
+        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
+        CONF_EVENING_LOCK_MODE,
+        CONF_EVENING_LOCK_TIME,
+        CONF_SYNC_GROUP,
+        CONF_WEATHER_HYSTERESIS,
+        CONF_WEATHER_CLOUD_HYSTERESIS,
+    }
+    # A dormant sun range must never interrupt the current transition.
+    if switch._daylight_control is None:
+        passive.update(DAYLIGHT_CONTROL_KEYS)
+    return passive
+
+
 async def handle_change_switch_settings(
     switch: AdaptiveSwitch | SimpleSwitch,
     service_call: ServiceCall,
@@ -576,6 +603,7 @@ async def handle_change_switch_settings(
         return
     data = dict(service_call.data)
     adapt_on_change = data.pop(CONF_ADAPT_ON_CHANGE, DEFAULT_ADAPT_ON_CHANGE)
+    lock = data.pop(CONF_EVENING_LOCK, None)
     which = data.get(CONF_USE_DEFAULTS, "current")
     if which == "current":  # use whatever we're already using.
         defaults = switch._current_settings  # pylint: disable=protected-access
@@ -587,13 +615,8 @@ async def handle_change_switch_settings(
 
     previous = switch._current_settings
     # Copy the defaults before updating settings.
-    switch._set_changeable_settings(data=data, defaults=deepcopy(defaults))
-    # Changing only membership or comparisons must never cut a fade short.
-    passive = {
-        CONF_BRIGHTNESS_TOLERANCE,
-        CONF_MANUAL_BRIGHTNESS_THRESHOLD,
-        CONF_SYNC_GROUP,
-    }
+    switch._set_changeable_settings(data=data, defaults=deepcopy(defaults), lock=lock)
+    passive = _passive_options(switch)
     changed = {
         key
         for key in previous.keys() | switch._current_settings.keys()
@@ -605,7 +628,9 @@ async def handle_change_switch_settings(
     )
     if rescheduled:
         switch._update_time_interval_listener()
-    if changed <= passive and (changed or passive.intersection(data)):
+    if changed <= passive and (
+        changed or passive.intersection(data) or lock is not None
+    ):
         switch.async_write_ha_state()
         return
     current = switch._current_settings
@@ -845,7 +870,13 @@ def validate(
         changed_settings = {
             key: value
             for key, value in service_data.items()
-            if key not in (CONF_USE_DEFAULTS, CONF_ADAPT_ON_CHANGE, ATTR_ENTITY_ID)
+            if key
+            not in (
+                CONF_USE_DEFAULTS,
+                CONF_ADAPT_ON_CHANGE,
+                CONF_EVENING_LOCK,
+                ATTR_ENTITY_ID,
+            )
         }
         # Only an explicit selection loads a preset. Later partial actions keep
         # every tuned value, even an explicit zero that disables a signal.
@@ -1357,6 +1388,9 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._intensity: float = DEFAULT_INTENSITY
         self._interval_anchor: datetime.datetime | None = None
         self._last_completion: datetime.datetime | None = None
+        self._daylight_control: DaylightControl | None = None
+        self._cancel_lock: CALLBACK_TYPE | None = None
+        self._weather_filter: WeatherHysteresis | None = None
         self._weather_entity: str | None = None
         self._weather = WeatherDaylight()
         self._ambient_weights: AmbientProfile | None = None
@@ -1408,6 +1442,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self,
         data: dict[str, Any],
         defaults: dict[str, Any] | None = None,
+        lock: bool | None = None,
     ) -> None:
         # Only pass settings users can change during runtime
         data = validate(
@@ -1416,19 +1451,18 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             defaults=defaults,
         )
 
+        supports_lock = data[CONF_DAYLIGHT_MODE] in _AMBIENT_MODES or (
+            data[CONF_DAYLIGHT_MODE] == "windows" and bool(data[CONF_WEATHER_ENTITY])
+        )
+        if lock is True and not supports_lock:
+            msg = (
+                "Evening lock needs Ambient, Virtual, or Windows with a weather entity"
+            )
+            raise ServiceValidationError(msg)
         # backup data for use in change_switch_settings "current" CONF_USE_DEFAULTS
         self._current_settings = data
 
-        self._include_config_in_attributes = data[CONF_INCLUDE_CONFIG_IN_ATTRIBUTES]
-        self._config: dict[str, Any] = {}
-        if self._include_config_in_attributes:
-            attrdata = deepcopy(data)
-            for k, v in attrdata.items():
-                if isinstance(v, datetime.date | datetime.datetime):
-                    attrdata[k] = v.isoformat()
-                elif isinstance(v, datetime.timedelta):
-                    attrdata[k] = v.total_seconds()
-            self._config.update(attrdata)
+        self._configure_attributes(data)
 
         self.initial_transition = data[CONF_INITIAL_TRANSITION]
         self._sleep_transition = data[CONF_SLEEP_TRANSITION]
@@ -1490,6 +1524,34 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._expand_light_groups_flag = data[CONF_EXPAND_LIGHT_GROUPS]
 
         self._configure_weather(data)
+        self._configure_light_curve(data, supports_lock, lock)
+        if self._interval_anchor is not None:
+            self._schedule_ramp(self._interval_anchor)
+        _LOGGER.debug(
+            "%s: Set switch settings for lights '%s'. now using data: '%s'",
+            self._name,
+            self.lights,
+            data,
+        )
+
+    def _configure_attributes(self, data: dict[str, Any]) -> None:
+        self._include_config_in_attributes = data[CONF_INCLUDE_CONFIG_IN_ATTRIBUTES]
+        self._config: dict[str, Any] = {}
+        if self._include_config_in_attributes:
+            attrdata = deepcopy(data)
+            for k, v in attrdata.items():
+                if isinstance(v, datetime.date | datetime.datetime):
+                    attrdata[k] = v.isoformat()
+                elif isinstance(v, datetime.timedelta):
+                    attrdata[k] = v.total_seconds()
+            self._config.update(attrdata)
+
+    def _configure_light_curve(
+        self,
+        data: dict[str, Any],
+        supports_lock: bool,
+        lock: bool | None,
+    ) -> None:
         ambient = (
             self._ambient_weights if data[CONF_DAYLIGHT_APPLY_TO_PROFILE] else None
         )
@@ -1540,9 +1602,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 if self._window is not None and data[CONF_DAYLIGHT_APPLY_TO_PROFILE]
                 else None
             ),
-            ambient_brightness=(
-                self._ambient_brightness if ambient is not None else None
-            ),
+            ambient_brightness=(self._ambient_target if ambient is not None else None),
             ambient_color_temp=(
                 self._ambient_color_temp if apply_ambient_color else None
             ),
@@ -1550,14 +1610,22 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             intensity=self._intensity,
             intensity_floor=data[CONF_INTENSITY_FLOOR],
         )
-        if self._interval_anchor is not None:
-            self._schedule_ramp(self._interval_anchor)
-        _LOGGER.debug(
-            "%s: Set switch settings for lights '%s'. now using data: '%s'",
-            self._name,
-            self.lights,
-            data,
-        )
+        old_control = self._daylight_control
+        self._daylight_control = None
+        if supports_lock:
+            control = self._daylight_control = DaylightControl(
+                self._sun_light_settings,
+                data,
+            )
+            if old_control and control.signature == old_control.signature:
+                control.lock = old_control.lock
+            if data[CONF_DAYLIGHT_APPLY_TO_PROFILE]:
+                self._sun_light_settings = replace(
+                    self._sun_light_settings,
+                    daylight_control=control.endpoint,
+                )
+        if self._weather_attached:
+            self._update_evening_lock(lock)
 
     @property
     def name(self) -> str | None:
@@ -1602,6 +1670,18 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
     def _configure_weather(self, data: dict[str, Any]) -> None:
         """Rebind only for source or model changes, keeping a live filter when tuning."""
         source = data[CONF_WEATHER_ENTITY]
+        seconds, points = (
+            data[CONF_WEATHER_HYSTERESIS],
+            data[CONF_WEATHER_CLOUD_HYSTERESIS],
+        )
+        current = self._weather_filter
+        filter_changed = self._weather_entity != source or (
+            (current.seconds, current.points) if current else (0, 0)
+        ) != (seconds, points)
+        if filter_changed:
+            self._weather_filter = (
+                WeatherHysteresis(seconds, points) if seconds or points else None
+            )
         ambient = None
         virtual = None
         if data[CONF_DAYLIGHT_MODE] == "virtual":
@@ -1649,7 +1729,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 if data[key] != default
             )
         if (
-            self._weather_entity == source
+            not filter_changed
             and self._window_options == options
             and self._ambient_weights == ambient
         ):
@@ -1684,7 +1764,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             and self._window is not None
             and options is not None
         ):
-            self._sample_window()
+            if filter_changed:
+                self._bind_weather()
+            else:
+                self._sample_window()
             if self._window.filtered is not None:
                 # Bounds still apply if the current weather or solar input is unavailable.
                 self._window.filtered = self._window_factor()
@@ -1694,12 +1777,24 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._weather_entity = source
         self._bind_weather()
 
+    def _effective_weather(self) -> State | WeatherReading | None:
+        current = _current_weather(self.hass, self._weather_entity)
+        if current is None or self._weather_filter is None:
+            return current
+        return self._weather_filter.reading
+
+    def _watch_weather(self, refresh: Callable[[], None]) -> CALLBACK_TYPE:
+        assert self._weather_entity is not None
+        if self._weather_filter is not None:
+            return self._weather_filter.listen(self.hass, self._weather_entity, refresh)
+        return async_track_weather(self.hass, self._weather_entity, refresh)
+
     def _daylight_factor(self) -> float:
         return self._weather.value(dt_util.utcnow())
 
     def _ambient_inputs(
         self,
-    ) -> tuple[float | None, float | None, bool | None, State | None]:
+    ) -> tuple[float | None, float | None, bool | None, State | WeatherReading | None]:
         """Discard unavailable states and invalid solar coordinates independently."""
         sun = self.hass.states.get("sun.sun")
         solar = (
@@ -1709,7 +1804,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         )
         elevation = finite_number(solar.get("elevation"))
         azimuth = finite_number(solar.get("azimuth"))
-        weather = _current_weather(self.hass, self._weather_entity)
+        weather = self._effective_weather()
         rising = solar.get("rising")
         return (
             elevation if elevation is not None and -90 <= elevation <= 90 else None,
@@ -1799,7 +1894,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             self._ambient_cache[channel] = key, adjustment
         return adjustment
 
-    def _ambient_brightness(self) -> int:
+    def _ambient_target(self) -> int:
         """Compute the daytime brightness in percent, even during preview."""
         assert self._ambient_weights is not None
         data = self._current_settings
@@ -1812,6 +1907,66 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if not data[CONF_DAYLIGHT_APPLY_TO_PROFILE]:
             return ambient_target(adjustment, base, 1, 100)
         return ambient_target(adjustment, base, data[CONF_MIN_BRIGHTNESS], maximum)
+
+    def _unlocked_target(self) -> int:
+        if self._ambient_weights is not None:
+            return self._ambient_target()
+        data = self._current_settings
+        maximum: int = data[CONF_MAX_BRIGHTNESS]
+        return max(
+            min(int(data[CONF_MIN_BRIGHTNESS]), maximum),
+            round(maximum * self._window_factor()),
+        )
+
+    def _ambient_brightness(self) -> int:
+        """Return the live ALC endpoint, including preview and evening holds."""
+        target = self._unlocked_target()
+        if self._daylight_control is None:
+            return target
+        return self._daylight_control.endpoint(dt_util.utcnow(), target)
+
+    @callback
+    def _start_lock(self, _: HomeAssistant) -> None:
+        self._update_evening_lock()
+        self.async_write_ha_state()
+
+    def _update_evening_lock(self, manual: bool | None = None) -> None:
+        """Capture or release the reference without starting an adaptation."""
+        if self._cancel_lock is not None:
+            self._cancel_lock()
+            self._cancel_lock = None
+        control = self._daylight_control
+        if control is None or not self._weather_attached:
+            return
+        now = dt_util.utcnow()
+        control.update(now, self._unlocked_target, manual)
+        deadline = control.deadline(now)
+        if deadline is None:
+            return
+
+        @callback
+        def boundary(_: datetime.datetime) -> None:
+            if self._daylight_control is not control or not self._weather_attached:
+                return
+            self._cancel_lock = None
+            self._update_evening_lock()
+            self.async_write_ha_state()
+
+        self._cancel_lock = async_track_point_in_utc_time(self.hass, boundary, deadline)
+
+    def _lock_attributes(self) -> dict[str, Any]:
+        control = self._daylight_control
+        if control is None:
+            return {}
+        lock = control.lock
+        level = lock.level if lock and lock.until > dt_util.utcnow() else None
+        return {
+            "evening_locked": level is not None,
+            "evening_brightness_pct": level,
+            "evening_lock_until": (
+                lock.until.isoformat() if lock and level is not None else None
+            ),
+        }
 
     def _ambient_color_temp(self) -> int:
         """Compute the daytime white point before AL ramps, sleep and intensity."""
@@ -1838,16 +1993,21 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
     @property
     def extra_restore_state_data(self) -> RestoredExtraData | None:
-        """Persist the last valid window estimate even while the profile is off."""
-        if self._window is None or self._window.filtered is None:
-            return None
-        return WindowRestoreData(
-            {
-                "window_settings": self._window_options,
-                "raw": self._window.raw,
-                "filtered": self._window.filtered,
-            },
-        )
+        """Preserve the window estimate and an active or released evening hold."""
+        saved: dict[str, Any] = {}
+        if self._window is not None and self._window.filtered is not None:
+            saved.update(
+                window_settings=self._window_options,
+                raw=self._window.raw,
+                filtered=self._window.filtered,
+            )
+        control = self._daylight_control
+        if control and control.lock:
+            saved.update(
+                evening_settings=control.signature,
+                evening_lock=control.lock.as_dict(),
+            )
+        return WindowRestoreData(saved) if saved else None
 
     def _sample_window(self) -> bool:
         """Advance the filter once per distinct valid observation."""
@@ -1855,7 +2015,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         if model is None or self._weather_entity is None:
             return False
         sun = self.hass.states.get("sun.sun")
-        weather = _current_weather(self.hass, self._weather_entity)
+        weather = self._effective_weather()
         if (
             sun is None
             or sun.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
@@ -1927,11 +2087,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 "sun.sun",
                 window_input_changed,
             )
-            remove_weather = async_track_weather(
-                self.hass,
-                self._weather_entity,
-                window_input_changed,
-            )
+            remove_weather = self._watch_weather(window_input_changed)
 
             @callback
             def unbind() -> None:
@@ -1947,7 +2103,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         @callback
         def weather_changed() -> None:
             # Record weather only. Normal AL updates own all light commands.
-            state = _current_weather(self.hass, self._weather_entity)
+            state = self._effective_weather()
             transmission = (
                 sky_transmission(state.state, state.attributes.get("cloud_coverage"))
                 if state is not None
@@ -1955,12 +2111,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             )
             weather.update(transmission, dt_util.utcnow())
 
+        self._remove_weather_listener = self._watch_weather(weather_changed)
         weather_changed()
-        self._remove_weather_listener = async_track_weather(
-            self.hass,
-            self._weather_entity,
-            weather_changed,
-        )
 
     def _ambient_attributes(self) -> dict[str, int | float | None]:
         """Return the profile's daytime targets and optional virtual diagnostics."""
@@ -1993,7 +2145,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         remove = [async_track_state_change_event(self.hass, "sun.sun", refresh)]
         if self._weather_entity:
-            remove.append(async_track_weather(self.hass, self._weather_entity, refresh))
+            remove.append(self._watch_weather(refresh))
         smoothing = 0
         if weights.virtual is not None:
             self._sample_virtual(weights.virtual)
@@ -2016,22 +2168,28 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
 
         self._remove_weather_listener = unbind
 
-    async def async_added_to_hass(self) -> None:
-        """Call when entity about to be added to hass."""
-        self._removed = False
+    async def _start_daylight(self) -> None:
+        """Restore per-profile inputs before sampling new observations."""
         if (
-            self._window is not None
+            self._daylight_control is not None
             and (stored := await self.async_get_last_extra_data()) is not None
         ):
-            previous = stored.as_dict()
-            options = previous.get("window_settings")
+            saved = stored.as_dict()
+            if saved.get("evening_settings") == self._daylight_control.signature:
+                self._daylight_control.lock = EveningLock.restore(
+                    saved.get("evening_lock"),
+                    dt_util.utcnow(),
+                )
+            options = saved.get("window_settings")
             live_reload = (
                 isinstance(stored, WindowRestoreData)
                 and isinstance(options, dict)
                 and options.get(CONF_WEATHER_ENTITY) == self._weather_entity
             )
-            if live_reload or options == self._window_options:
-                self._window.restore(previous.get("raw"), previous.get("filtered"))
+            if self._window is not None and (
+                live_reload or options == self._window_options
+            ):
+                self._window.restore(saved.get("raw"), saved.get("filtered"))
                 # A late-loaded profile consumes its startup tick on the first good sample.
                 self._window_start_pending = self.hass.is_running and not live_reload
                 if self._window.filtered is not None:
@@ -2040,6 +2198,18 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             self.async_on_remove(async_at_start(self.hass, self._window_start))
         self._weather_attached = True
         self._bind_weather()
+        if self._daylight_control is not None:
+            if self.hass.is_running:
+                self._update_evening_lock()
+            else:
+                # Allow weather and solar entities to load before capturing a
+                # missed evening. Compatible saved holds are already in effect.
+                self.async_on_remove(async_at_started(self.hass, self._start_lock))
+
+    async def async_added_to_hass(self) -> None:
+        """Call when entity about to be added to hass."""
+        self._removed = False
+        await self._start_daylight()
         self._expand_light_groups()
         entry_id = self._config_entry.entry_id
         if (
@@ -2082,6 +2252,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         """Remove the listeners upon removing the component."""
         self._removed = True
         self._weather_attached = False
+        self._update_evening_lock()
         self._bind_weather()
         self._remove_listeners()
 
@@ -2279,9 +2450,13 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the attributes of the switch."""
         extra_state_attributes: dict[str, Any] = {"configuration": self._config}
+        extra_state_attributes.update(self._lock_attributes())
         if self._ambient_weights is not None:
             extra_state_attributes.update(self._ambient_attributes())
         if self._window is not None:
+            extra_state_attributes["daylight_brightness_pct"] = (
+                self._ambient_brightness()
+            )
             extra_state_attributes["daylight_factor"] = self._window_factor()
             extra_state_attributes["daylight_raw_factor"] = self._window.raw
         extra_state_attributes["intensity"] = self._intensity
