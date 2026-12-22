@@ -138,6 +138,121 @@ async def test_automatic_capture_release_and_suppression(hass, freezer, mode):
     assert switch._ambient_brightness() == 70
 
 
+async def held_until_dawn(hass, freezer, transition=3600, night_max=20):
+    """Capture 70 before sunset, then introduce a fresh daytime estimate of 50."""
+    entry, switch = await setup_switch(
+        hass,
+        {
+            **BASE,
+            **SCHEDULE,
+            "sun_up_transition": transition,
+            "sun_down_max_brightness": night_max,
+        },
+    )
+    await advance(hass, freezer, NOON.replace(hour=17, minute=30))
+    held = attributes(hass, switch)
+    assert held["evening_brightness_pct"] == 70
+    sunrise = datetime.fromisoformat(held["evening_lock_until"])
+    await advance(hass, freezer, sunrise - timedelta(minutes=1))
+    hass.states.async_set(WEATHER, "fog")
+    await hass.async_block_till_done()
+    assert attributes(hass, switch)["ambient_brightness_pct"] == 70
+    return entry, switch, sunrise
+
+
+@pytest.mark.parametrize("night_max", [20, 100])
+async def test_sunrise_release_survives_reload(hass, freezer, night_max):
+    """The lock ends at sunrise but its endpoint fades into the new day."""
+    entry, switch, sunrise = await held_until_dawn(hass, freezer, night_max=night_max)
+    await advance(hass, freezer, sunrise)
+    attrs = attributes(hass, switch)
+    assert not attrs["evening_locked"]
+    assert attrs["evening_brightness_pct"] is None
+    assert attrs["evening_lock_until"] is None
+    assert attrs["ambient_brightness_pct"] == 70
+    await advance(hass, freezer, sunrise + timedelta(minutes=30))
+    assert (await explain(hass, switch.entity_id))["brightness_pct"]["day_target"] == 60
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    attrs = attributes(hass, switch)
+    assert not attrs["evening_locked"]
+    assert attrs["ambient_brightness_pct"] == 60
+    await advance(hass, freezer, sunrise + timedelta(hours=1))
+    assert (await explain(hass, switch.entity_id))["brightness_pct"]["day_target"] == 50
+
+
+async def test_release_blends_to_profile_cap(hass, freezer):
+    """An unreachable day minimum must not cause early arrival at the cap."""
+    _, switch = await setup_switch(
+        hass,
+        {
+            **BASE,
+            "max_brightness": 40,
+            "sun_up_min_brightness": 80,
+            "sun_down_max_brightness": 20,
+            "sun_up_transition": 600,
+        },
+    )
+    await advance(hass, freezer, NOON.replace(hour=21))
+    await configure(hass, switch, evening_lock=True)
+    hold = attributes(hass, switch)
+    assert hold["evening_brightness_pct"] == 20
+    sunrise = datetime.fromisoformat(hold["evening_lock_until"])
+    for seconds, expected in ((0, 20), (300, 30), (600, 40)):
+        await advance(hass, freezer, sunrise + timedelta(seconds=seconds))
+        assert switch._ambient_brightness() == expected
+
+
+async def test_extending_duration_does_not_revive_finished_hold(hass, freezer):
+    """Once the blend ends, extending it must not revive the evening reference."""
+    _, switch, sunrise = await held_until_dawn(
+        hass,
+        freezer,
+        transition=600,
+        night_max=100,
+    )
+    await advance(hass, freezer, sunrise + timedelta(minutes=30))
+    assert switch._ambient_brightness() == 50
+    assert switch.extra_restore_state_data is None
+    await configure(hass, switch, sun_up_transition=3600)
+    assert switch._ambient_brightness() == 50
+
+
+async def test_sunrise_release_lookahead(hass, freezer):
+    """An AL command crossing sunrise sees the fade without releasing the live hold."""
+    _, switch, _ = await held_until_dawn(hass, freezer)
+    curve = switch._sun_light_settings
+    for seconds, expected in ((60, 70), (1860, 60), (3660, 50)):
+        assert curve.get_settings(False, seconds)["brightness_pct"] == expected
+    assert curve.get_settings(True, 1860)["brightness_pct"] == 2
+    assert attributes(hass, switch)["evening_locked"]
+    assert switch._ambient_brightness() == 70
+
+
+@pytest.mark.parametrize(
+    ("transition", "early", "start", "midpoint"),
+    [(0, False, 50, 50), (3600, True, 20, 35)],
+)
+async def test_no_hold_blend_for_instant_or_manual_release(
+    hass,
+    freezer,
+    transition,
+    early,
+    start,
+    midpoint,
+):
+    """Early release resumes the ordinary night-to-day curve immediately."""
+    _, switch, sunrise = await held_until_dawn(hass, freezer, transition)
+    if early:
+        await configure(hass, switch, evening_lock=False)
+        assert switch._ambient_brightness() == 20
+    await advance(hass, freezer, sunrise)
+    assert not attributes(hass, switch)["evening_locked"]
+    assert switch._ambient_brightness() == start
+    await advance(hass, freezer, sunrise + timedelta(minutes=30))
+    assert switch._ambient_brightness() == midpoint
+
+
 @pytest.mark.parametrize("multicast", [False, True])
 async def test_lock_only_action_never_dispatches(hass, dispatch, multicast):
     """An event may freeze ALC while the normal interval retains light ownership."""

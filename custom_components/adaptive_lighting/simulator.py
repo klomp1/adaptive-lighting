@@ -253,8 +253,11 @@ class _Profile:
             self.settings.astral_observer,
             self.settings.timezone,
             self.data,
+            history=self.control.history,
         )
-        if window is None:
+        if window is None or (
+            self.control.lock and self.control.lock.until == window[1]
+        ):
             return
         start, _ = window
         # Do not add filter steps to the regular one-minute simulation grid.

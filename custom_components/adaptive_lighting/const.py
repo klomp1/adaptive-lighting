@@ -409,7 +409,7 @@ DOCS.update(
         CONF_WEATHER_CLOUD_HYSTERESIS: "Ignore changes smaller than this many percentage points from the last accepted cloud cover. Zero accepts all changes.",
         CONF_SUN_UP_MIN_BRIGHTNESS: "Minimum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
         CONF_SUN_UP_MAX_BRIGHTNESS: "Maximum daylight brightness (%) while the sun is above the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
-        CONF_SUN_UP_TRANSITION: "Seconds to blend from night to day brightness limits after actual sunrise. Zero switches limits immediately.",
+        CONF_SUN_UP_TRANSITION: "Seconds to reach the daylight target after sunrise. If an evening lock expires, the transition starts at the saved level. Zero switches immediately.",
         CONF_SUN_DOWN_MIN_BRIGHTNESS: "Minimum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
         CONF_SUN_DOWN_MAX_BRIGHTNESS: "Maximum daylight brightness (%) while the sun is below the horizon. Applies in Windows, Ambient and Virtual before the AL curve, within the profile limits.",
         CONF_SUN_DOWN_TRANSITION: "Seconds to blend from day to night brightness limits after actual sunset. Zero switches limits immediately.",

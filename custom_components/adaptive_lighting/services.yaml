@@ -178,7 +178,7 @@ change_switch_settings:
           mode: slider
           unit_of_measurement: '%'
     sun_up_transition:
-      description: Seconds to blend from night to day brightness limits after actual sunrise. Zero switches limits immediately.
+      description: Seconds to reach the daylight target after sunrise. If an evening lock expires, the transition starts at the saved level. Zero switches immediately.
       required: false
       selector:
         number:

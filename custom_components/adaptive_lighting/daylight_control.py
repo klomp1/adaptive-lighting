@@ -13,6 +13,8 @@ from .const import (
     CONF_EVENING_LOCK_TIME,
     CONF_MAX_BRIGHTNESS,
     CONF_MIN_BRIGHTNESS,
+    CONF_SUN_DOWN_TRANSITION,
+    CONF_SUN_UP_TRANSITION,
     CONF_WEATHER_ENTITY,
 )
 from .daylight_limits import (
@@ -20,6 +22,7 @@ from .daylight_limits import (
     evening_lock_window,
     next_evening_lock,
     next_sunrise,
+    release_in_progress,
 )
 
 if TYPE_CHECKING:
@@ -40,8 +43,13 @@ class EveningLock:
         return {"until": self.until.isoformat(), "level": self.level}
 
     @classmethod
-    def restore(cls, saved: Any, now: datetime) -> EveningLock | None:
-        """Ignore corrupt, expired or implausibly long holds."""
+    def restore(
+        cls,
+        saved: Any,
+        now: datetime,
+        history: timedelta = timedelta(0),
+    ) -> EveningLock | None:
+        """Restore an active hold or the starting point of an ongoing blend."""
         if not isinstance(saved, dict) or "level" not in saved:
             return None
         level = saved["level"]
@@ -54,7 +62,8 @@ class EveningLock:
             until = until.astimezone(UTC)
         except (KeyError, TypeError, ValueError, OverflowError):
             return None
-        if not now < until <= now + timedelta(days=2):
+        earliest = now - history if level is not None else now
+        if not earliest < until <= now + timedelta(days=2):
             return None
         return cls(until, level)
 
@@ -68,6 +77,12 @@ class DaylightControl:
         self.timezone = settings.timezone
         self.data = data
         self.lock: EveningLock | None = None
+        # A short polar day can end before the sunrise blend finishes.
+        # Its sunset may still depend on the level reached at that point.
+        sunrise = data[CONF_SUN_UP_TRANSITION]
+        self.history = timedelta(
+            seconds=sunrise + data[CONF_SUN_DOWN_TRANSITION] if sunrise else 0,
+        )
         self.signature = {
             key: data[key]
             for key in (
@@ -86,12 +101,39 @@ class DaylightControl:
         low = min(high, self.data[CONF_MIN_BRIGHTNESS])
         return int(min(high, max(low, round(value))))
 
+    def current_reference(self, now: datetime) -> EveningLock | None:
+        """Avoid reviving a finished blend on reload or a duration change."""
+        lock = self.lock
+        if not lock or now < lock.until:
+            return lock
+        if lock.level is None or not release_in_progress(
+            lock.until,
+            now,
+            self.observer,
+            self.timezone,
+            self.data,
+        ):
+            return None
+        return lock
+
     def endpoint(self, now: datetime, level: int) -> int:
         """Read without taking a lock or modifying an observation filter."""
-        if self.lock and self.lock.level is not None and now < self.lock.until:
-            return self._bound(self.lock.level)
+        release = None
+        lock = self.current_reference(now)
+        if lock and lock.level is not None:
+            if now < lock.until:
+                return self._bound(lock.level)
+            # A projected target can cross sunrise before the timer fires.
+            release = (lock.until, self._bound(lock.level))
         return self._bound(
-            apply_sun_limits(level, now, self.observer, self.timezone, self.data),
+            apply_sun_limits(
+                level,
+                now,
+                self.observer,
+                self.timezone,
+                self.data,
+                release=release,
+            ),
         )
 
     def update(
@@ -101,16 +143,18 @@ class DaylightControl:
         manual: bool | None = None,
     ) -> None:
         """Capture once per evening. A repeated lock command is idempotent."""
-        if self.lock and now >= self.lock.until:
-            self.lock = None
-        if self.lock and (manual is None or manual == (self.lock.level is not None)):
+        if (
+            self.lock
+            and now < self.lock.until
+            and (manual is None or manual == (self.lock.level is not None))
+        ):
             return
         if manual is True:
             end = next_sunrise(now, self.observer, self.timezone)
         else:
             window = evening_lock_window(now, self.observer, self.timezone, self.data)
             if window is None:
-                self.lock = None
+                self.lock = None if manual is False else self.current_reference(now)
                 return
             _, end = window
         self.lock = EveningLock(
@@ -120,7 +164,7 @@ class DaylightControl:
 
     def deadline(self, now: datetime) -> datetime | None:
         """Schedule only the next state change, with a daily check during polar seasons."""
-        if self.lock:
+        if self.lock and now < self.lock.until:
             return self.lock.until
         if self.data[CONF_EVENING_LOCK_MODE] == "off":
             return None

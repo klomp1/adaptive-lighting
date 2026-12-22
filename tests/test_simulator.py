@@ -1,8 +1,9 @@
 """Exercise the read-only simulation service on configured AL profiles."""
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import date, datetime
 
+import astral.sun
 import pytest
 import voluptuous as vol
 from homeassistant.components.adaptive_lighting.const import DOMAIN
@@ -142,6 +143,36 @@ async def test_simulation_resolution_does_not_change_filter(hass):
     coarse = await simulate(hass, switch, date=SUMMER, step_minutes=120)
     assert len(fine["samples"]) == 96
     assert fine["samples"][::8] == coarse["samples"]
+
+
+async def test_simulated_sunrise_blends_from_previous_evening_hold(hass):
+    """Capture partway through sunset, then release into the next sunrise blend."""
+    _, switch = await setup_switch(
+        hass,
+        {
+            "daylight_mode": "ambient",
+            "ambient_base_brightness": 90,
+            "sun_down_max_brightness": 10,
+            "sun_down_transition": 7200,
+            "sun_up_transition": 7200,
+            "evening_lock_mode": "time",
+            "evening_lock_time": "23:30:00",
+        },
+    )
+    state = hass.states.get(switch.entity_id)
+    lock = switch._daylight_control.lock
+    samples = (await simulate(hass, switch, date=SUMMER))["samples"]
+    levels = [sample["profile"]["day_brightness_pct"] for sample in samples]
+    held = levels[0]
+    assert 10 < held < 90
+    assert levels[3] == held
+    observer = switch._sun_light_settings.astral_observer
+    sunrise = astral.sun.sunrise(observer, date.fromisoformat(SUMMER))
+    elapsed = (datetime.fromisoformat(samples[5]["time"]) - sunrise).total_seconds()
+    assert levels[5] == round(held + (90 - held) * elapsed / 7200)
+    assert levels[6] == 90
+    assert switch._daylight_control.lock is lock
+    assert hass.states.get(switch.entity_id) is state
 
 
 async def test_windows_and_simple_profiles(hass):

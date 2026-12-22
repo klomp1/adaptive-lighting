@@ -87,7 +87,7 @@
               "weather_cloud_hysteresis": "Ignorer endringer under denne grensen, målt fra sist godkjente skydekke. For eksempel er en økning fra 40 til 45 % en endring på 5 prosentpoeng. Velg 0 for å slå av filteret.",
               "sun_up_min_brightness": "Nedre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt.",
               "sun_up_max_brightness": "Øvre grense for beregnet ALC-lysstyrke over horisonten. Profilens egne grenser gjelder fortsatt.",
-              "sun_up_transition": "Antall sekunder for å gå gradvis over til dagsverdien etter faktisk soloppgang. Velg 0 for å bytte med en gang.",
+              "sun_up_transition": "Antall sekunder før dagsnivået nås etter soloppgang. Når kveldslåsen utløper, starter overgangen fra lagret nivå. Velg 0 for å bytte med en gang.",
               "sun_down_min_brightness": "Nedre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt.",
               "sun_down_max_brightness": "Øvre grense for beregnet ALC-lysstyrke under horisonten. Profilens egne grenser gjelder fortsatt.",
               "sun_down_transition": "Antall sekunder for å gå gradvis over til kveldsverdien etter faktisk solnedgang. Velg 0 for å bytte med en gang.",
@@ -409,7 +409,7 @@
         },
         "sun_up_transition": {
           "name": "Overgang etter soloppgang",
-          "description": "Antall sekunder for å gå gradvis over til dagsverdien etter faktisk soloppgang. Velg 0 for å bytte med en gang."
+          "description": "Antall sekunder før dagsnivået nås etter soloppgang. Når kveldslåsen utløper, starter overgangen fra lagret nivå. Velg 0 for å bytte med en gang."
         },
         "sun_down_min_brightness": {
           "name": "Laveste lysstyrke når solen er nede",

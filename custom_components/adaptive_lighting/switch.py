@@ -1618,7 +1618,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 data,
             )
             if old_control and control.signature == old_control.signature:
-                control.lock = old_control.lock
+                control.lock = old_control.current_reference(dt_util.utcnow())
             if data[CONF_DAYLIGHT_APPLY_TO_PROFILE]:
                 self._sun_light_settings = replace(
                     self._sun_light_settings,
@@ -2002,10 +2002,10 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 filtered=self._window.filtered,
             )
         control = self._daylight_control
-        if control and control.lock:
+        if control and (lock := control.current_reference(dt_util.utcnow())):
             saved.update(
                 evening_settings=control.signature,
-                evening_lock=control.lock.as_dict(),
+                evening_lock=lock.as_dict(),
             )
         return WindowRestoreData(saved) if saved else None
 
@@ -2179,6 +2179,7 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 self._daylight_control.lock = EveningLock.restore(
                     saved.get("evening_lock"),
                     dt_util.utcnow(),
+                    self._daylight_control.history,
                 )
             options = saved.get("window_settings")
             live_reload = (

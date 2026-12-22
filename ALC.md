@@ -111,6 +111,13 @@ Ordinary AL ramps, sleep, manual control and the profile's own brightness
 limits still apply. If there is no sunrise on a given day, the release time
 for that day is 06:00 local time. A day without sunset has no sunset capture.
 
+At automatic release, a positive `sun_up_transition` blends from the saved
+evening level to the current daylight target. For example, a saved 70% and
+a new target of 50% give 70%, 60% and 50% at the start, midpoint and end
+of the transition under stable conditions. The lock is already off at the
+start. A zero duration switches immediately. An early manual release
+resumes the ordinary solar curve without starting a new transition.
+
 An automation can also hold the current reference on any event. This works
 even with the schedule set to `"off"`. The action flag `evening_lock` is
 optional and belongs only to this call.

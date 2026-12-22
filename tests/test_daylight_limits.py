@@ -145,6 +145,18 @@ def test_polar_lock_release_and_limits(month, expected):
     )
     assert limits.next_sunrise(start, observer, ZONE) == end
     assert limits.evening_lock_window(end, observer, ZONE, settings) is None
+    # At the polar release, fade to the actual day or night range.
+    assert (
+        limits.apply_sun_limits(
+            95,
+            end + timedelta(minutes=15),
+            observer,
+            ZONE,
+            {**RANGES, "sun_up_transition": 1800},
+            release=(end, 60),
+        )
+        == (60 + expected) / 2
+    )
 
 
 @pytest.mark.parametrize(
