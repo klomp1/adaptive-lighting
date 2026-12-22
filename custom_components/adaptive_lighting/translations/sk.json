@@ -61,7 +61,7 @@
       "entity_missing": "V Home Assistant chýba jedno alebo viac vybraných svetiel"
     }
   },
-  "title": "Adaptívne osvetlenie",
+  "title": "Adaptívne osvetlenie – Ambient Light Control",
   "config": {
     "step": {
       "user": {

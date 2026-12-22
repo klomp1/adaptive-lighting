@@ -1,4 +1,8 @@
-# Adaptive Lighting 1.35.1-mc.7
+# Adaptive Lighting 1.35.1-mc.7.alc.9
+
+This development branch combines mc.7 with [Ambient Light Control](ALC.md).
+The installation and rollback steps below for standalone mc.7 apply only to
+that release. For the combined build, follow the [staging guide](ALC.md#before-upgrading).
 
 This experimental fork of Adaptive Lighting v1.35.1 adds independent brightness
 settings for all light integrations. Z-Wave multicast remains optional and off
@@ -39,8 +43,8 @@ Each publishes its own target before device I/O. Singlecast and multicast use
 that sample throughout dispatch. Individual turn-on and explicit apply commands
 can use shorter transitions without overwriting the shared reference.
 
-Equal brightness targets require equal curves, intensity, sleep state and
-transition settings. Group membership leaves manual control, light ownership,
+Equal brightness targets require equal curves, intensity, sleep state,
+transition settings and effective daylight adjustments. Group membership leaves manual control, light ownership,
 redundancy filters and Sleep Mode independent. A target can differ from the
 brightness reported by a dimmer during a fade.
 

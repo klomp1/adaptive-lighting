@@ -130,7 +130,7 @@
       "description": "Merkitse, onko valo 'manuaalisesti ohjattu'."
     }
   },
-  "title": "Adaptiivinen valaistus",
+  "title": "Adaptiivinen valaistus – Ambient Light Control",
   "options": {
     "step": {
       "init": {

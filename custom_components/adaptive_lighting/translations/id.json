@@ -192,7 +192,7 @@
       "entity_missing": "Satu atau lebih entitas cahaya yang dipilih hilang dari Home Assistant"
     }
   },
-  "title": "Pencahayaan Adaptif",
+  "title": "Pencahayaan Adaptif – Ambient Light Control",
   "config": {
     "step": {
       "user": {

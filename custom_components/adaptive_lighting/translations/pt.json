@@ -1,5 +1,5 @@
 {
-  "title": "Iluminação Adaptativa",
+  "title": "Iluminação Adaptativa – Ambient Light Control",
   "services": {
     "change_switch_settings": {
       "fields": {

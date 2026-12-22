@@ -192,7 +192,7 @@
       "entity_missing": "ہوم اسسٹنٹ سے ایک یا ایک سے زیادہ منتخب لائٹ ادارے غائب ہیں"
     }
   },
-  "title": "مطابقت پذیر روشنی",
+  "title": "مطابقت پذیر روشنی – Ambient Light Control",
   "config": {
     "step": {
       "user": {

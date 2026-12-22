@@ -61,7 +61,7 @@
       "entity_missing": "Egy vagy több kiválasztott világítás entitás hiányzik a Home Assistantból"
     }
   },
-  "title": "Adaptív világítás",
+  "title": "Adaptív világítás – Ambient Light Control",
   "services": {
     "change_switch_settings": {
       "fields": {
