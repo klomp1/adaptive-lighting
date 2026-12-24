@@ -371,6 +371,24 @@
           "name": "brightness_tolerance"
         }
       }
+    },
+    "configure_startup": {
+      "name": "configure_startup",
+      "description": "Choose profiles to wait for startup automations on the next Home Assistant restart. Pass an empty profile list to clear the policy.",
+      "fields": {
+        "profiles": {
+          "description": "Select the main switches managed by the settings automation. An empty list disables the startup wait.",
+          "name": "profiles"
+        },
+        "settings_automation": {
+          "description": "Automation that sets both brightness limits on every selected profile during startup.",
+          "name": "settings_automation"
+        },
+        "lights_automation": {
+          "description": "Optional automation that decides which lights to turn on or off after settings are ready.",
+          "name": "lights_automation"
+        }
+      }
     }
   },
   "entity": {

@@ -1,8 +1,42 @@
-# Adaptive Lighting 1.35.1-mc.7
+# Adaptive Lighting 1.35.1-mc.7.1
 
 This experimental fork of Adaptive Lighting v1.35.1 adds independent brightness
 settings for all light integrations. Z-Wave multicast remains optional and off
 by default. Existing profiles need no migration. Test on staging before deploying.
+
+## Optional startup coordination
+
+Use this only when an automation configures the selected profiles at every
+Home Assistant start. Existing installations keep their startup behavior until
+an administrator runs `adaptive_lighting.configure_startup`. The action saves
+one policy for the next startup. It does not reload the switches or send
+light commands.
+
+- Select the **main switches** in `profiles`, including any calculation-only
+  reference the lighting automation uses.
+- Set `settings_automation` to the enabled automation that calls
+  `adaptive_lighting.change_switch_settings` with both `min_brightness` and
+  `max_brightness` for each selected profile during startup. The switches
+  expose their configuration while withholding provisional brightness values.
+  After all selected profiles have received limits and the automation queue
+  drains, the switches publish the configured references.
+- Optionally select a separate `lights_automation` that finishes after
+  configuration and owns the on/off decisions. This can be an automation
+  triggered by the new brightness reference. Its queue must drain after the
+  reference is ready. Do not make it wait for `startup_pending` to clear.
+
+After these steps, each enabled profile makes one pass over lights currently
+on, using its own initial transition. Manual control, disabled channels,
+`only_once`, brightness tolerance and pending off commands are respected.
+Ongoing Home Assistant automation activity is detected through the
+`current` attribute. A completed run alone cannot confirm physical device state.
+
+While waiting, `startup_pending` is true. After two minutes the integration
+logs a warning and continues to wait. If a selected profile is missing or a
+required automation did not run, check the automation traces and rerun the
+settings and lighting automations in order. Update the policy if automation
+IDs or profile membership change. Run the same action with `profiles: []` to
+disable coordination at the next restart.
 
 ## Synchronized profiles
 

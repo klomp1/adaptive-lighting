@@ -1052,6 +1052,20 @@ async def test_rgb_bedtime_script_applies_stage_then_restores_configuration(
     )
 
 
+@pytest.fixture
+async def _garden_schedule_cleanup(hass, freezer):
+    """Detach the example's time triggers before restoring the real clock."""
+    yield
+    await hass.services.async_call(
+        automation.DOMAIN,
+        SERVICE_TURN_OFF,
+        {ATTR_ENTITY_ID: "automation.indoor_garden_power_schedule"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("_garden_schedule_cleanup")
 async def test_fixed_virtual_day_curve_and_power_automation(
     hass: HomeAssistant,
     freezer,
@@ -1107,6 +1121,7 @@ async def test_fixed_virtual_day_curve_and_power_automation(
     ("start_hour", "expected_state"),
     [(10, STATE_OFF), (22, STATE_ON)],
 )
+@pytest.mark.usefixtures("_garden_schedule_cleanup")
 async def test_fixed_virtual_day_reconciles_power_at_startup(
     hass: HomeAssistant,
     freezer,

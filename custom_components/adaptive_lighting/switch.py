@@ -214,6 +214,8 @@ from .helpers import (
     remove_vowels,
     short_hash,
 )
+from .startup import KEY as STARTUP_KEY
+from .startup import Startup
 from .zwave_multicast import adapt_multicast, eligible_node
 
 if TYPE_CHECKING:
@@ -473,6 +475,11 @@ async def handle_change_switch_settings(
     previous = switch._current_settings
     # Copy the defaults before updating settings.
     switch._set_changeable_settings(data=data, defaults=deepcopy(defaults))
+    if (
+        switch._startup is not None
+        and {CONF_MIN_BRIGHTNESS, CONF_MAX_BRIGHTNESS} <= data.keys()
+    ):
+        switch._startup.settings_applied(switch._config_entry.entry_id)
     # Changing only membership or comparisons must never cut a fade short.
     passive = {
         CONF_BRIGHTNESS_TOLERANCE,
@@ -1171,6 +1178,12 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self.manager = manager
         self._config_entry = config_entry
         self._removed = False
+        self._startup: Startup | None = hass.data.get(STARTUP_KEY)
+        if self._startup is not None:
+            if config_entry.entry_id not in self._startup.entries:
+                self._startup = None
+            else:
+                self._startup.configured.discard(config_entry.entry_id)
         self.sleep_mode_switch = sleep_mode_switch
         self.adapt_color_switch = adapt_color_switch
         self.adapt_brightness_switch = adapt_brightness_switch
@@ -1441,6 +1454,39 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         self._removed = True
         self._remove_listeners()
 
+    @callback
+    def publish_startup_reference(self) -> None:
+        """Publish the live profile after settings and Sleep Mode have settled."""
+        if self.is_on:
+            if self._sync_timer is not None:
+                self._sync_timer.refresh()
+            else:
+                self._settings = self._sun_light_settings.get_settings(
+                    self.sleep_mode_switch.is_on,
+                    transition=None,
+                )
+        self.async_write_ha_state()
+
+    async def async_finish_startup(self) -> None:
+        """Run the deferred initial adaptation at most once, using current states."""
+        startup = self._startup
+        if startup is None or self._removed or self.hass.is_stopping:
+            return
+        try:
+            if not self.is_on or self._only_once or not self._configured_lights:
+                return
+            self._expand_light_groups()
+            await self._update_attrs_and_maybe_adapt_lights(
+                context=self.create_context("startup"),
+                lights=[light for light in self.lights if light not in startup.turning_off],
+                transition=self.initial_transition,
+                force=True,
+            )
+        finally:
+            self._startup = None
+            if not self._removed and not self.hass.is_stopping:
+                self.async_write_ha_state()
+
     def _resolve_lights(self, lights: list[str] | None = None) -> list[str]:
         """Apply this profile's group policy, preserving explicit member targets."""
         if lights is None:
@@ -1641,6 +1687,11 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         extra_state_attributes["intensity_floor"] = (
             "sleep" if self._sun_light_settings.intensity_floor_is_sleep else "minimum"
         )
+        if self._startup is not None:
+            extra_state_attributes["startup_pending"] = True
+            if not self._startup.published:
+                # A placeholder percentage could cause an early automation trigger.
+                return extra_state_attributes
         if not self.is_on:
             for key in self._settings:
                 extra_state_attributes[key] = None
@@ -1788,6 +1839,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
         already_applied: LightControlAttributes = LightControlAttributes.NONE,
     ) -> AdaptationData | None:
         """Prepare `AdaptationData` for adapting a light."""
+        if self._startup is not None and not is_our_context(context, "startup"):
+            return None
         adaptation_attributes = self.manager.get_adaption_control_attributes(
             self,
             light,
@@ -2035,6 +2088,16 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                 # All service datas processed
                 break
 
+            if is_our_context(data.context, "startup") and (
+                self._startup is None
+                or data.entity_id in self._startup.turning_off
+                or not self.is_on
+                or not is_on(self.hass, data.entity_id)
+                or self.manager.recovery_is_during_turn_off(data.entity_id)
+                or data.attributes
+                & ~self.manager.get_adaption_control_attributes(self, data.entity_id)
+            ):
+                return
             if (
                 not data.force
                 and not is_on(self.hass, data.entity_id)
@@ -2202,6 +2265,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
             )
             self.async_write_ha_state()
 
+        if self._startup is not None and not is_our_context(context, "startup"):
+            return
         if self._only_once and not (force or intensity_changed):
             return
 
@@ -2462,6 +2527,8 @@ class AdaptiveSwitch(SwitchEntity, RestoreEntity):
                     service_data,
                 )
 
+        if self._startup is not None:
+            return
         if self._adapt_delay > 0:
             await asyncio.sleep(self._adapt_delay)
 
@@ -2812,6 +2879,7 @@ class AdaptiveLightingManager:
                 state = self.hass.states.get(entity_id)
                 if (
                     not switch.is_on
+                    or switch._startup is not None
                     or not switch._intercept
                     # Unknown lights can still turn on. Skip missing, unavailable,
                     # or already-on lights (including when toggling off).

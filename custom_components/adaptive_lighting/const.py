@@ -434,6 +434,15 @@ DOCS[CONF_MANUAL_CONTROL] = "Whether to manually control the lights. 🔒"
 SERVICE_APPLY = "apply"
 CONF_TURN_ON_LIGHTS = "turn_on_lights"
 DOCS[CONF_TURN_ON_LIGHTS] = "Whether to turn on lights that are currently off. 🔆"
+DOCS["profiles"] = (
+    "Select the main switches managed by the settings automation. An empty list disables the startup wait."
+)
+DOCS["settings_automation"] = (
+    "Automation that sets both brightness limits on every selected profile during startup."
+)
+DOCS["lights_automation"] = (
+    "Optional automation that decides which lights to turn on or off after settings are ready."
+)
 SERVICE_CHANGE_SWITCH_SETTINGS = "change_switch_settings"
 CONF_ADAPT_ON_CHANGE, DEFAULT_ADAPT_ON_CHANGE = "adapt_on_change", True
 DOCS[CONF_ADAPT_ON_CHANGE] = (

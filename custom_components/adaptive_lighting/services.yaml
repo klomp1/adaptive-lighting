@@ -373,3 +373,24 @@ change_switch_settings:
           max: 10
           step: 1
           mode: slider
+configure_startup:
+  description: Choose profiles to wait for startup automations on the next Home Assistant restart. Pass an empty profile list to clear the policy.
+  fields:
+    profiles:
+      required: true
+      selector:
+        entity:
+          integration: adaptive_lighting
+          domain: switch
+          multiple: true
+      description: Select the main switches managed by the settings automation. An empty list disables the startup wait.
+    settings_automation:
+      selector:
+        entity:
+          domain: automation
+      description: Automation that sets both brightness limits on every selected profile during startup.
+    lights_automation:
+      selector:
+        entity:
+          domain: automation
+      description: Optional automation that decides which lights to turn on or off after settings are ready.

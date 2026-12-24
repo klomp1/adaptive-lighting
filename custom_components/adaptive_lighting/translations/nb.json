@@ -271,6 +271,24 @@
         }
       },
       "description": "Marker om et lys er 'manually controlled'"
+    },
+    "configure_startup": {
+      "name": "Konfigurer oppstart",
+      "description": "Velg profiler som skal vente på automasjoner ved neste omstart av Home Assistant. En tom profilliste fjerner ventingen.",
+      "fields": {
+        "profiles": {
+          "name": "Profiler",
+          "description": "Velg hovedbryterne til profilene som styres av automasjonen. En tom liste fjerner ventingen."
+        },
+        "settings_automation": {
+          "name": "Profilstyring",
+          "description": "Automasjonen som setter både minimum og maksimum for alle valgte profiler ved oppstart."
+        },
+        "lights_automation": {
+          "name": "Lysstyring",
+          "description": "Valgfri automasjon som bestemmer hvilke lys som skal tennes eller slukkes etter at profilene er klare."
+        }
+      }
     }
   }
 }
