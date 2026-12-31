@@ -1,0 +1,342 @@
+{
+  "title": "Adaptiv Belysning",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Velg et navn",
+        "description": "Velg et navn for denne konfigurasjonen for adaptiv belysning - hver konfigurasjon kan inneholde flere lyskilder!",
+        "data": {
+          "name": "Navn"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Denne enheten er allerede konfigurert!"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Adaptiv Belysning Innstillinger",
+        "description": "Alle innstillinger for en adaptiv belysning konfigurasjon. Innstillingene er identiske med innstillingene for YAML konfigurasjon. Ingen innstillinger vises dersom du har definert adaptive_lighting i din YAML konfigurasjon. For interaktive grafer som viser effekten av parametrene, besøk [denne nettappen]({webapp_url}). For flere detaljer, se [den offisielle dokumentasjonen]({docs_url}).",
+        "data": {
+          "lights": "Lys / Lyskilder",
+          "min_brightness": "'min_brightness': den laveste lysstyrken (i prosent) på lysene i løpet av en syklus",
+          "max_brightness": "'max_brightness': den høyeste lysstyrken (i prosent) på lysene i løpet av en syklus",
+          "min_color_temp": "'min_color_temp': den laveste fargetemperaturen (i kelvin) på lysene i løpet av en syklus",
+          "max_color_temp": "'max_color_temp': den høyeste fargetemperaturen (i kelvin) på lysene i løpet av en syklus"
+        },
+        "sections": {
+          "sleep": {
+            "data": {
+              "sleep_brightness": "'sleep_brightness': lysstyrken på lysene (i prosent) når 'sleep_mode' (søvnmodus) er aktiv",
+              "sleep_color_temp": "'sleep_color_temp': fargetemperaturen på lysene (i kelvin) når 'sleep_mode' (søvnmodus) er aktiv",
+              "transition_until_sleep": "transition_until_sleep: Når aktivert, Adaptive lightning vil behandle sove innstillingene som minimum, bevege seg til disse verdiene etter solnedgang.",
+              "sleep_transition": "Overgangstid for søvnmodus"
+            },
+            "data_description": {
+              "sleep_brightness": "Lysstyrkeprosent på lysene i sove modus.",
+              "sleep_color_temp": "Fargetemperatur i sove modus (brukes når `sleep_rgb_or_color_temp` er `color_temp`) i Kelvin.",
+              "sleep_transition": "Overgangstid i sekunder når søvnmodus slås på eller av.",
+              "sleep_rgb_or_color_temp": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus.",
+              "sleep_rgb_color": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")"
+            },
+            "name": "Søvnmodus"
+          },
+          "sunrise": {
+            "data": {
+              "sunrise_time": "'sunrise_time': definer tidspunktet for soloppgang manuelt (i følgende format: TT:MM:SS)",
+              "sunrise_offset": "'sunrise_offset': hvor lenge før (-) eller etter (+) tidspunktet solen står opp (lokalt) skal defineres som soloppgang (i sekunder)"
+            },
+            "data_description": {
+              "sunrise_time": "Sett et fast tidspunkt (TT:MM:SS) for soloppgang.",
+              "min_sunrise_time": "Sett tidligste virituelle tidspunkt for soloppgang (TT:MM:SS), muliggjør for senere soloppganger",
+              "max_sunrise_time": "Sett det seneste virituelle tidspunktet for soloppgang (TT:MM:SS), muliggjør for tidligere soloppganger.",
+              "sunrise_offset": "Juster soloppgang tidspunkt med en positiv eller negativ forskyvning i sekunder. ⏰"
+            },
+            "name": "Soloppgang"
+          },
+          "sunset": {
+            "data": {
+              "sunset_time": "'sunset_time': definer tidspunktet for solnedgang manuelt (i følgende format: TT:MM:SS - f. eks: '20:30:00' vil definere tidspunktet for solnegang som halv-ni på kvelden)",
+              "sunset_offset": "'sunset_offset': hvor lenge før (-) eller etter (+) tidspunktet solen går ned (lokalt) skal defineres som solnedgang (i sekunder)"
+            },
+            "data_description": {
+              "sunset_time": "Sett et fast tidspunkt (TT:MM:SS) for solnedgang.",
+              "min_sunset_time": "Sett det tidligste virituelle tidspunktet for solnedgang (TT:MM:SS), muliggjør for senere solnedgang.",
+              "max_sunset_time": "Sett det seneste virituelle tidspunktet for solnedgang (TT:MM:SS), muliggjør for tidligere solnedgang.",
+              "sunset_offset": "Juster soloppgang tidspunkt med en positiv eller negativ forskyvning i sekunder. ⏰"
+            },
+            "name": "Solnedgang"
+          },
+          "transition": {
+            "data": {
+              "initial_transition": "Overgangstid ved tenning",
+              "transition": "'transition': varigheten (i sekunder) på overgangen når lysene oppdateres ",
+              "brightness_mode": "Lysstyrkemodus",
+              "brightness_mode_time_dark": "Før soloppgang og etter solnedgang",
+              "brightness_mode_time_light": "Etter soloppgang og før solnedgang"
+            },
+            "data_description": {
+              "initial_transition": "Varighet på første overgang når lysene endres fra `off` til `on` i sekunder.",
+              "transition": "Varighet på overgang når lysene  endres, i sekunder.",
+              "brightness_mode": "Velg `default`, `linear` eller `tanh`. De to siste bruker `brightness_mode_time_dark` og `brightness_mode_time_light`.",
+              "brightness_mode_time_dark": "Antall sekunder med regulering før soloppgang og etter solnedgang i modus `linear` eller `tanh`.",
+              "brightness_mode_time_light": "Antall sekunder med regulering etter soloppgang og før solnedgang i modus `linear` eller `tanh`."
+            },
+            "name": "Overganger"
+          },
+          "misc": {
+            "data": {
+              "prefer_rgb_color": "'prefer_rgb_color': benytt rgb i stedet for fargetemperatur dersom det er mulig",
+              "interval": "'interval': tiden mellom oppdateringer (i sekunder)",
+              "take_over_control": "'take_over_control': dersom en annen tjeneste enn adaptiv belysning skrur lysene av eller på, vil automatisk adaptering av lyset stoppes inntil lyset (eller den tilhørende bryteren for adaptiv belysning) blir slått av - og på igjen",
+              "detect_non_ha_changes": "detect_non_ha_changes · Oppdag endringer utenfor Home Assistant. Krever take_over_control og henter oppdatert lystilstand ved hvert intervall.",
+              "only_once": "'only_once': anvend innstillingene for adaptiv belysning kun når lysene skrus av eller på",
+              "adapt_only_on_bare_turn_on": "adapt_only_on_bare_on: Når lysene skrues på. Hvis satt til \"sann\", AL vil bare  hvis \"light.turn_on\" er aktivert uten spesifisert farge og styrke.  Dette f.eks. forhindrer aktivering når en scene aktiveres. Hvis \"false\", AL  vil aktivere uansett om farge og stryke er satt av i opprinnelig \"service_data\". Trenger \"take_over_control\" er aktivert. ",
+              "separate_turn_on_commands": "'separate_turn_on_commands': separer kommandone i 'light.turn_on' for hver attributt (farge, lysstyrke, osv.). Dette kan være nødvendig for enkelte typer lys / lyskilder",
+              "skip_redundant_commands": "skip_redundant_commands · Hopp over kommandoer når lyset allerede har ønsket verdi.",
+              "intercept": "Bryt: Bryt og tilpass `light.turn_on` kall for å aktivere umiddelbar farge og styrke tilpassning. Deaktiver for lys som ikke støtter `light.turn_on` med farge og styrke.",
+              "multi_light_intercept": "multi_light_incept:  Avskjære og tilpasse \"light.turn_on\" kall til flere lyskilder. Dette kan medføre oppsplitting av et enkelt \"light.turn_on\" kall til flere kall, f.eks når lys tilhører flere brytere. Dette krever at \"intercept\" er aktivert.",
+              "include_config_in_attributes": "include_config_in_attributes: Vis alle valg som attributes på bryteren i Home Assistant når satt til `true`.",
+              "sync_group": "Synkroniseringsgruppe",
+              "sleep_end_time": "Sluttid for overgang til søvnmodus",
+              "normalize_tanh": "Normaliser tanh-kurven for lysstyrke",
+              "align_end_time": "Myk overgang til planlagt sluttid",
+              "tanh_alignment_window": "Tillatt forskyvning av tanh-kurvens sluttid (±)",
+              "tanh_alignment_before_only": "Avslutt senest ved planlagt sluttid",
+              "manual_brightness_threshold": "Terskel for manuell lysstyrkeendring",
+              "brightness_tolerance": "Lysstyrketoleranse",
+              "zwave_multicast": "zwave_multicast: Eksperimentell Z-Wave multicast for kompatible dimmere uten sikkerhetsinnkapsling."
+            },
+            "data_description": {
+              "interval": "Frekvens til å tilpasse lys, i sekunder.",
+              "autoreset_control_seconds": "Automatisk reset manuell kontroll etter et gitt antall sekunder. Sett til 0 for å skru av.",
+              "send_split_delay": "Forsinkelse (ms) mellom `separate_turn_on_commands` for lys som ikke støtter simultane styrke og farge innstillinger.",
+              "adapt_delay": "Ventetid (sekunder) mellom at lyset skrues på og Adaptive Lightning sender endringer. Kan hjelpe til for å unngå blinking.",
+              "sync_group": "Profiler med samme gruppenavn og effektive intervall (inkludert `send_split_delay`) bruker en felles timer og beregner målene samtidig. Hver profil beholder sine egne innstillinger. La feltet stå tomt for uavhengige oppdateringer.",
+              "sleep_end_time": "Valgfritt lokalt klokkeslett (TT:MM:SS) når `align_end_time` er aktivert. Søvnmodus starter som før. Overgangen varer høyst så lenge som `sleep_transition` angir. La feltet stå tomt for å bruke full varighet.",
+              "normalize_tanh": "Skaler tanh-kurven slik at den treffer grensene for lysstyrke ved starten og slutten av hver overgang. Gjelder bare lysstyrke i `tanh`-modus.",
+              "align_end_time": "Tilpass den siste ordinære overgangen til sluttiden for lineære og normaliserte tanh-kurver for lysstyrke. Dette valget har forrang over `tanh_alignment_window` og aktiverer `sleep_end_time`.",
+              "tanh_alignment_window": "La en normalisert tanh-kurve for lysstyrke slutte opptil så mange sekunder tidligere eller senere, slik at siste dimming rekker å bli ferdig. Velg 0 for å slå av tilpasningen. Hvis ingen overgang passer, beholdes planlagt sluttid.",
+              "tanh_alignment_before_only": "Velg bare overganger som er ferdige ved eller før planlagt sluttid, for eksempel før søvnmodus. Gjelder når tidsvinduet er større enn 0.",
+              "manual_brightness_threshold": "Når `detect_non_ha_changes` og `take_over_control` er aktivert, må endringen overstige dette antallet trinn på Home Assistants skala fra 0 til 255. Null fanger opp alle avvik. En terskel under `brightness_tolerance` kan sette tilpasningen på pause selv innenfor toleransen.",
+              "brightness_tolerance": "Når `skip_redundant_commands` er aktivert, utelates lysstyrken ved avvik på høyst dette antallet trinn på Home Assistants skala fra 0 til 255. Null krever nøyaktig samsvar."
+            },
+            "name": "Avanserte innstillinger",
+            "description": "Tilpass hvordan Adaptiv belysning styrer lysene."
+          }
+        }
+      }
+    },
+    "error": {
+      "option_error": "En eller flere valgte innstillinger er ugyldige",
+      "entity_missing": "Et utvalgt lys ble ikke funnet"
+    }
+  },
+  "services": {
+    "change_switch_settings": {
+      "fields": {
+        "sunrise_offset": {
+          "description": "Juster soloppgang tidspunkt med en positiv eller negativ forskyvning i sekunder.  ⏰"
+        },
+        "only_once": {
+          "description": "Tilpass lys kun når dei er skrudd på (`true`) eller fortsett å tilpasse dei (`false`)"
+        },
+        "sunset_offset": {
+          "description": "Juster soloppgang tidspunkt med en positiv eller negativ forskyvning i sekunder. ⏰"
+        },
+        "use_defaults": {
+          "description": "Sett  default verdier ikke spesifisert i dette service kallet. Muligheter: \"current\" (default, fortsetter med nåværende verdier), \"factory\" (nullstiller til dokumenterte defaults), eller \"configuration\" (går tilbake til bryter defaults)."
+        },
+        "include_config_in_attributes": {
+          "description": "Vis alle muligheter som valg på bryteren i Home Assistant når satt til \"true\"."
+        },
+        "initial_transition": {
+          "description": "Overgangstid i sekunder når lysene tennes.",
+          "name": "Overgangstid ved tenning"
+        },
+        "entity_id": {
+          "description": "Bryterens Entity ID."
+        },
+        "sleep_transition": {
+          "description": "Overgangstid i sekunder når søvnmodus slås på eller av.",
+          "name": "Overgangstid for søvnmodus"
+        },
+        "max_brightness": {
+          "description": "Maksimal lysstyrke prosent."
+        },
+        "separate_turn_on_commands": {
+          "description": "Bruk separat `light.turn_on` kall for farge og styrke, nødvendig for noen typer lys."
+        },
+        "min_color_temp": {
+          "description": "Varmeste farge temperatur i Kelvin."
+        },
+        "prefer_rgb_color": {
+          "description": "Foretrekke RGB farge inntsillinger over  lysets fargetemperatur innstilling når mulig."
+        },
+        "max_color_temp": {
+          "description": "Kaldeste farge temperatur i Kelvin."
+        },
+        "min_brightness": {
+          "description": "Minste lysstyrke prosent."
+        },
+        "sleep_rgb_or_color_temp": {
+          "description": "Bruk enten `\"rgb_color\"` eller `\"color_temp\"` i sove modus."
+        },
+        "sleep_brightness": {
+          "description": "Lysstyrkeprosent på lysene i sove modus."
+        },
+        "send_split_delay": {
+          "description": "Forsinkelse (ms) mellom `separate_turn_on_commands` for lys som ikke støtter simultane styrke og farge innstillinger."
+        },
+        "sleep_rgb_color": {
+          "description": "RGB farger i sove modus (brukes når \"sleep_rgb_or_color_temp\" er \"rgb_color\")"
+        },
+        "sleep_color_temp": {
+          "description": "Fargetemperatur i sove modus (brukes når `sleep_rgb_or_color_temp` er `color_temp`) i Kelvin."
+        },
+        "sunrise_time": {
+          "description": "Sett et fast tidspunkt (TT:MM:SS) for soloppgang."
+        },
+        "sunset_time": {
+          "description": "Set et fast tidspunkt (TT:MM:SS) for solnedgang"
+        },
+        "max_sunrise_time": {
+          "description": "Sett det seneste virituelle tidspunktet for soloppgang (TT:MM:SS), muliggjør for tidligere soloppganger."
+        },
+        "min_sunset_time": {
+          "description": "Sett det tidligeste virituelle tidspunktet for solnedgang (TT:MM:SS), muliggjør for senere solnedgang."
+        },
+        "detect_non_ha_changes": {
+          "description": "Oppdag endringer utenfor Home Assistant. Krever `take_over_control` og henter oppdatert lystilstand ved hvert intervall."
+        },
+        "autoreset_control_seconds": {
+          "description": "Automatisk reset manuell kontroll etter et gitt antall sekunder. Sett til 0 for å skru av."
+        },
+        "transition": {
+          "description": "Varighet på overgang når lysene  endres, i sekunder."
+        },
+        "adapt_delay": {
+          "description": "Ventetid (sekunder) mellom at lyset skrues på og Adaptive Lightning sender endringer. Kan hjelpe til for å unngå blinking."
+        },
+        "take_over_control": {
+          "description": "Skrur av Adaptive Lightning hvis en annen kilde kaller `light.turn_on` mens lysene er på og blir styrt. Merk  at dette kaller `homeassistant.update_entity` hvert eneste`interval`!"
+        },
+        "adapt_on_change": {
+          "description": "Velg `false` for å oppdatere profilen uten å regulere lysene umiddelbart. Valget gjelder bare dette kallet. Standardverdien er `true`.",
+          "name": "Reguler lysene ved endring"
+        },
+        "sync_group": {
+          "description": "Bruk samme gruppenavn og effektive intervall (inkludert `send_split_delay`) for å synkronisere periodiske beregninger. Angi en tom tekststreng for å forlate gruppen.",
+          "name": "Synkroniseringsgruppe"
+        },
+        "normalize_tanh": {
+          "description": "Skaler tanh-kurven slik at den treffer grensene for lysstyrke ved starten og slutten av hver overgang. Gjelder bare lysstyrke i `tanh`-modus.",
+          "name": "Normaliser tanh-kurven for lysstyrke"
+        },
+        "tanh_alignment_window": {
+          "description": "La en normalisert tanh-kurve for lysstyrke slutte opptil så mange sekunder tidligere eller senere, slik at siste dimming rekker å bli ferdig. Velg 0 for å slå av tilpasningen. Hvis ingen overgang passer, beholdes planlagt sluttid.",
+          "name": "Tillatt forskyvning av tanh-kurvens sluttid (±)"
+        },
+        "tanh_alignment_before_only": {
+          "description": "Velg bare overganger som er ferdige ved eller før planlagt sluttid, for eksempel før søvnmodus. Gjelder når tidsvinduet er større enn 0.",
+          "name": "Avslutt senest ved planlagt sluttid"
+        },
+        "zwave_multicast": {
+          "description": "Grupper kompatible Z-Wave-dimmere uten sikkerhetsinnkapsling ved ordinær regulering.",
+          "name": "Z-Wave multicast"
+        },
+        "brightness_tolerance": {
+          "name": "Lysstyrketoleranse",
+          "description": "Når `skip_redundant_commands` er aktivert, utelates lysstyrken ved avvik på høyst dette antallet trinn på Home Assistants skala fra 0 til 255. Null krever nøyaktig samsvar."
+        },
+        "manual_brightness_threshold": {
+          "name": "Terskel for manuell lysstyrkeendring",
+          "description": "Når `detect_non_ha_changes` og `take_over_control` er aktivert, må endringen overstige dette antallet trinn på Home Assistants skala fra 0 til 255. Null fanger opp alle avvik. En terskel under `brightness_tolerance` kan sette tilpasningen på pause selv innenfor toleransen."
+        },
+        "skip_redundant_commands": {
+          "name": "Hopp over overflødige kommandoer",
+          "description": "Utelat verdier som lyset allerede har, med valgt toleranse for lysstyrke."
+        },
+        "align_end_time": {
+          "description": "Tilpass den siste ordinære overgangen til sluttiden for lineære og normaliserte tanh-kurver for lysstyrke. Dette valget har forrang over `tanh_alignment_window` og aktiverer `sleep_end_time`.",
+          "name": "Myk overgang til planlagt sluttid"
+        },
+        "sleep_end_time": {
+          "description": "Valgfritt lokalt klokkeslett (TT:MM:SS) når `align_end_time` er aktivert. Søvnmodus starter som før. Overgangen varer høyst så lenge som `sleep_transition` angir. La feltet stå tomt for å bruke full varighet.",
+          "name": "Sluttid for overgang til søvnmodus"
+        }
+      },
+      "description": "Oppdater den aktive profilen frem til neste innlasting eller omstart."
+    },
+    "apply": {
+      "fields": {
+        "lights": {
+          "description": "Et lys (eller ei liste av lys) instillingene skal påvirke. 💡"
+        },
+        "entity_id": {
+          "description": "\"entity_id\" på bryteren hvor innstillingene skal legges til."
+        },
+        "transition": {
+          "description": "Varighet på overgang når lysene  endres, i sekunder."
+        },
+        "adapt_brightness": {
+          "description": "Om å tilpasse styrken til lyset."
+        },
+        "adapt_color": {
+          "description": "Om å tilpasse fargen på støttelysene."
+        },
+        "prefer_rgb_color": {
+          "description": "Foretrekke RGB farge inntsillinger over  lysets fargetemperatur innstilling når mulig."
+        },
+        "turn_on_lights": {
+          "description": "Skru på lys som fortiden er skrudd av."
+        }
+      },
+      "description": "Aktiver nåværende Adaptive Lighting innstillinger til lysene."
+    },
+    "set_manual_control": {
+      "fields": {
+        "entity_id": {
+          "description": "\"entity_id\" på bryteren som skal (u)markeres med at lyset er \"manuelt kontrollert\""
+        },
+        "manual_control": {
+          "description": "Enten å legge til (\"true\") eller fjerne (\"false\") lys fra \"manual_control\" listen."
+        },
+        "lights": {
+          "description": "entity_id(s) til lysene, hvis ikke spesifisert, alle lys i bryteren som er valgt."
+        }
+      },
+      "description": "Marker om et lys er 'manually controlled'"
+    },
+    "configure_startup": {
+      "name": "Konfigurer oppstart",
+      "description": "Velg profiler som skal vente på automasjoner ved neste omstart av Home Assistant. Profiler med startup i YAML følger denne innstillingen fra første oppstart.",
+      "fields": {
+        "profiles": {
+          "name": "Profiler",
+          "description": "Velg hovedbryterne til profilene som styres av automasjonen. En tom liste fjerner bare det lagrede valget. Oppsett i YAML har prioritet for hver angitt profil."
+        },
+        "settings_automation": {
+          "name": "Profilstyring",
+          "description": "Automasjonen som setter både minimum og maksimum for alle valgte profiler ved oppstart."
+        },
+        "lights_automation": {
+          "name": "Lysstyring",
+          "description": "Valgfri automasjon som bestemmer hvilke lys som skal tennes eller slukkes etter at profilene er klare."
+        }
+      }
+    },
+    "get_configuration": {
+      "name": "Hent lagrede innstillinger",
+      "description": "Hent de lagrede innstillingene som kan endres under drift for én profil i Adaptiv belysning. Midlertidige overstyringer er ikke med.",
+      "fields": {
+        "entity_id": {
+          "name": "Bryter",
+          "description": "Velg hovedbryteren eller en av underbryterne til profilen."
+        }
+      }
+    }
+  }
+}
